@@ -972,7 +972,7 @@ input.auto.estouro{background:var(--red-soft)!important;border-color:var(--red)!
 
 <script>
 "use strict";
-const APP_VERSION = "2.182.0";
+const APP_VERSION = "2.183.0";
 const DEV = "Rodolfo C Pinheiro";
 
 /* ═══════════════════════════════════════════════════
@@ -8058,12 +8058,16 @@ async function enviarFolhaFinanceiro(){
   if(!confirm("Enviar "+enviar.length+" pagamento(s) · total "+moeda(total)+" · vencimento "+dataBR(L.venc)+
      "\n\nIsso grava no FLUXO DO FINANCEIRO (lançamentos A PAGAR)."+
      (semCad?"\n"+semCad+" sem cadastro NÃO serão enviados.":""))) return;
-  // duplicata: o que já existe nesse vencimento (fornecedor+valor)
+  // duplicata: folhas já enviadas nesse vencimento (fornecedor+valor). Consulta
+  // leve (só documento=FOLHA) e com retry. Se falhar, NÃO trava o envio —
+  // pergunta se quer seguir mesmo assim.
   const existentes=new Set();
   try{
-    const ja=await api("lancamentos?vencimento=eq."+encodeURIComponent(L.venc)+"&select=fornecedor,valor");
+    const ja=await Sync._comRetry(()=>api("lancamentos?documento=eq.FOLHA&vencimento=eq."+encodeURIComponent(L.venc)+"&select=fornecedor,valor"));
     (ja||[]).forEach(r=> existentes.add(_normNome(r.fornecedor||"")+"|"+(Number(r.valor)||0).toFixed(2)));
-  }catch(e){ toast("Não consegui conferir duplicatas — verifique a conexão"); return; }
+  }catch(e){
+    if(!confirm("Não consegui conferir duplicatas agora (conexão).\n\nEnviar mesmo assim? ⚠️ Se esta folha já foi enviada neste vencimento, pode lançar em duplicidade — confira depois no financeiro.")) return;
+  }
   const quem=_quemLanca();
   let ok=0, dup=0, erro=0;
   for(const l of enviar){
