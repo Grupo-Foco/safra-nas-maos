@@ -972,7 +972,7 @@ input.auto.estouro{background:var(--red-soft)!important;border-color:var(--red)!
 
 <script>
 "use strict";
-const APP_VERSION = "2.184.0";
+const APP_VERSION = "2.185.0";
 const DEV = "Rodolfo C Pinheiro";
 
 /* ═══════════════════════════════════════════════════
@@ -1145,7 +1145,8 @@ const Auth = {
 };
 
 /* ── Chamada à API ───────────────────────── */
-async function api(caminho, opcoes){
+async function api(caminho, opcoes){ return _apiReq(caminho, opcoes, true); }
+async function _apiReq(caminho, opcoes, podeRenovar){
   const t = await Auth.token();
   if(!t) throw new Error("sem sessão");
   const o = opcoes || {};
@@ -1161,7 +1162,17 @@ async function api(caminho, opcoes){
   });
   if(r.status === 204) return null;
   const d = await r.json().catch(()=>null);
-  if(!r.ok) throw new Error((d && (d.message||d.hint)) || "erro "+r.status);
+  if(!r.ok){
+    const msg = (d && (d.message||d.hint||d.error_description||d.error)) || ("erro "+r.status);
+    // Token vencido: renova e tenta de novo UMA vez. (relógio adiantado,
+    // refresh preventivo que não pegou, sessão renovada em outro aparelho.)
+    if(podeRenovar && (r.status===401 || /jwt (expired|invalid)|token.*expir|invalid.*token|PGRST301/i.test(msg))){
+      const ok = await Auth.renovar();
+      if(ok) return _apiReq(caminho, opcoes, false);
+      throw new Error("Sessão expirada — saia e entre novamente.");
+    }
+    throw new Error(msg);
+  }
   return d;
 }
 
