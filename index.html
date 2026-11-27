@@ -972,7 +972,7 @@ input.auto.estouro{background:var(--red-soft)!important;border-color:var(--red)!
 
 <script>
 "use strict";
-const APP_VERSION = "2.183.0";
+const APP_VERSION = "2.184.0";
 const DEV = "Rodolfo C Pinheiro";
 
 /* ═══════════════════════════════════════════════════
@@ -8066,10 +8066,10 @@ async function enviarFolhaFinanceiro(){
     const ja=await Sync._comRetry(()=>api("lancamentos?documento=eq.FOLHA&vencimento=eq."+encodeURIComponent(L.venc)+"&select=fornecedor,valor"));
     (ja||[]).forEach(r=> existentes.add(_normNome(r.fornecedor||"")+"|"+(Number(r.valor)||0).toFixed(2)));
   }catch(e){
-    if(!confirm("Não consegui conferir duplicatas agora (conexão).\n\nEnviar mesmo assim? ⚠️ Se esta folha já foi enviada neste vencimento, pode lançar em duplicidade — confira depois no financeiro.")) return;
+    if(!confirm("Não consegui conferir duplicatas agora.\n\nMotivo: "+(e&&e.message||e)+"\n\nEnviar mesmo assim? ⚠️ Se esta folha já foi enviada neste vencimento, pode lançar em duplicidade — confira depois no financeiro.")) return;
   }
   const quem=_quemLanca();
-  let ok=0, dup=0, erro=0;
+  let ok=0, dup=0, erro=0, primeiroErro="";
   for(const l of enviar){
     const nome=(l.it.nome||"").toUpperCase(), val=Number(l.it.liquido)||0;
     const chave=_normNome(nome)+"|"+val.toFixed(2);
@@ -8084,10 +8084,14 @@ async function enviarFolhaFinanceiro(){
       forma_pagamento:pix?"PIX":"OUTRO", cnpj:null, chave_pix:pix||null, codigo_barras:null
     };
     try{ await api("lancamentos",{method:"POST", prefer:"return=minimal", body:obj}); ok++; existentes.add(chave); }
-    catch(e){ erro++; }
+    catch(e){ erro++; if(!primeiroErro){ primeiroErro=String(e&&e.message||e); console.log("[FOLHA] erro ao gravar lançamento:", primeiroErro, obj); } }
+  }
+  if(erro && !ok){
+    alert("Nenhum lançamento foi gravado no financeiro.\n\nMotivo do 1º erro:\n"+primeiroErro+"\n\n(Isso ajuda a achar a causa — me mande essa mensagem.)");
+    return;   // mantém o modal aberto para você tentar de novo
   }
   fecharModal();
-  toast(ok+" enviado(s) ao financeiro"+(dup?" · "+dup+" já existiam":"")+(erro?" · "+erro+" com erro":"")+(semCad?" · "+semCad+" sem cadastro":""));
+  toast(ok+" enviado(s) ao financeiro"+(dup?" · "+dup+" já existiam":"")+(erro?" · "+erro+" com erro ("+primeiroErro+")":"")+(semCad?" · "+semCad+" sem cadastro":""));
 }
 
 function kVisitas(f){ return "faz_"+f+"_visitas"; }
