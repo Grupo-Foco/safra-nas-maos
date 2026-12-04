@@ -848,6 +848,31 @@ input.auto.estouro{background:var(--red-soft)!important;border-color:var(--red)!
 .ct-meta span.ok{color:var(--leaf-dk)}
 .ct-meta span.venc{color:var(--red)}
 .ct-obs{color:var(--muted);font-size:12.5px;margin-top:10px;line-height:1.5}
+/* contrato recolhível: resumo na summary, detalhe ao abrir */
+details.ct{padding:0}
+.ct-sum{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 16px;cursor:pointer;list-style:none}
+.ct-sum::-webkit-details-marker{display:none}
+.ct-sum b{font-size:15px}
+.ct-sum-nums{font-family:var(--mono);font-size:13px;color:var(--green);margin-left:4px}
+.ct-sum-rest{font-family:var(--mono);font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;font-weight:700}
+.ct-sum-rest.ok{color:var(--leaf-dk)}
+.ct-sum-rest.venc{color:var(--red)}
+.ct-chev{margin-left:auto;color:var(--muted);transition:transform .15s;font-size:11px}
+details.ct[open] .ct-chev{transform:rotate(180deg)}
+.ct-body{padding:0 16px 15px}
+.ct-body .ct-acts{justify-content:flex-end;margin-bottom:2px}
+.ct-cargas{margin-top:14px;border-top:1px solid var(--line-soft);padding-top:10px}
+.ct-cargas>summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--gold-dk);list-style:none}
+.ct-cargas>summary::-webkit-details-marker{display:none}
+.ct-cargas>summary::before{content:"\25B8  ";color:var(--muted)}
+.ct-cargas[open]>summary::before{content:"\25BE  "}
+.cgt{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}
+.cgt th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;padding:4px 8px;border-bottom:1px solid var(--line)}
+.cgt th.num,.cgt td.num{text-align:right}
+.cgt td{padding:5px 8px;border-bottom:1px solid var(--line-soft)}
+.cgt .forte{font-weight:700;color:var(--green)}
+.cgt-tot td{font-weight:700;border-top:1px solid var(--line);background:var(--line-soft)}
+.ct-note{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5}
 .confere{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:18px 18px 14px}
 .confere-t{font-weight:800;color:var(--green);margin-bottom:14px;display:flex;align-items:center;gap:10px}
 .confere-linha{display:flex;justify-content:space-between;align-items:baseline;padding:6px 0;font-weight:700;color:var(--text)}
@@ -972,7 +997,7 @@ input.auto.estouro{background:var(--red-soft)!important;border-color:var(--red)!
 
 <script>
 "use strict";
-const APP_VERSION = "2.185.0";
+const APP_VERSION = "2.186.0";
 const DEV = "Rodolfo C Pinheiro";
 
 /* ═══════════════════════════════════════════════════
@@ -8759,30 +8784,49 @@ function telaContratos(){
       const it = info[ct.id] || {cumprido:0, restante:ct.sacas, pct:0};
       const done = it.restante<=0 && ct.sacas>0;
       const venc = diasAte(ct.vencimento);
-      h += '<div class="ct'+(done?" ok":"")+'">'+
-        '<div class="ct-cab">'+
-          '<div><span class="ct-tipo '+(ct.categoria==="Arrendamento"?"arr":"ven")+'">'+
+      // cargas (baixadas) que compõem o entregue deste destino
+      const cgs = cargasDe(f.id).filter(c=>cargaBaixada(c) && (c.destino||"—")===(ct.destino||"—"))
+                   .sort((a,b)=>(a.data||"").localeCompare(b.data||""));
+      const cgSc = cgs.reduce((s,c)=>s+(c.baixa.sacas_final||0),0);
+      const multiDest = C.contratos.filter(x=>(x.destino||"—")===(ct.destino||"—")).length>1;
+      h += '<details class="ct'+(done?" ok":"")+'">'+
+        '<summary class="ct-sum">'+
+          '<span class="ct-tipo '+(ct.categoria==="Arrendamento"?"arr":"ven")+'">'+
             esc(ct.categoria||(ct.tipo==="arrendamento"?"Arrendamento":"Venda"))+'</span>'+
-            '<b>'+esc(ct.parte||ct.numero||"Contrato")+'</b>'+
-            (ct.numero&&ct.parte?'<span class="ct-num">'+esc(ct.numero)+'</span>':'')+'</div>'+
+          '<b>'+esc(ct.parte||ct.numero||"Contrato")+'</b>'+
+          (ct.numero&&ct.parte?'<span class="ct-num">'+esc(ct.numero)+'</span>':'')+
+          '<span class="ct-sum-nums">'+nf(it.cumprido,0)+' / '+nf(ct.sacas,0)+' sc</span>'+
+          '<span class="ct-sum-rest '+(done?"ok":(venc!=null&&venc<0?"venc":""))+'">'+(done?"cumprido":"faltam "+nf(it.restante,0))+'</span>'+
+          '<span class="ct-chev">▾</span>'+
+        '</summary>'+
+        '<div class="ct-body">'+
           '<div class="ct-acts">'+
-            '<button onclick="modalContrato(\''+ct.id+'\')">Editar</button>'+
-            '<button class="rm" onclick="excluirContrato(\''+ct.id+'\')">✕</button>'+
-          '</div></div>'+
-        '<div class="ct-barra"><i style="width:'+Math.min(100,it.pct).toFixed(1)+'%"></i></div>'+
-        '<div class="ct-meta">'+
-          '<span><i>Destino</i>'+esc(ct.destino||"—")+'</span>'+
-          (ct.categoria==="Arrendamento"&&ct.area>0?'<span><i>Área · sc/ha</i>'+nf(ct.area,2)+' ha · '+nf(ct.scha,0)+' sc/ha</span>':'')+
-          '<span><i>Contratado</i>'+nf(ct.sacas,0)+' sc</span>'+
-          '<span><i>Cumprido</i>'+nf(it.cumprido,0)+' sc</span>'+
-          '<span class="'+(done?"ok":"")+'"><i>Restante</i>'+(done?"cumprido":nf(it.restante,0)+" sc")+'</span>'+
-          (ct.vencimento?'<span class="'+(venc!=null&&venc<0&&!done?"venc":"")+'"><i>Vencimento</i>'+dataBR(ct.vencimento)+'</span>':'')+
-          (ct.tipo==="venda"&&ct.preco>0?'<span><i>Preço saca</i>'+moeda(ct.preco)+'</span>':'')+
-          (ct.categoria==="Venda"&&ct.preco>0?'<span><i>Valor a receber</i>'+moeda(ct.sacas*ct.preco)+'</span>':'')+
-          (ct.banco?'<span><i>Banco</i>'+esc(ct.banco)+'</span>':'')+
+            '<button onclick="event.stopPropagation();modalContrato(\''+ct.id+'\')">Editar</button>'+
+            '<button class="rm" onclick="event.stopPropagation();excluirContrato(\''+ct.id+'\')">✕</button>'+
+          '</div>'+
+          '<div class="ct-barra"><i style="width:'+Math.min(100,it.pct).toFixed(1)+'%"></i></div>'+
+          '<div class="ct-meta">'+
+            '<span><i>Destino</i>'+esc(ct.destino||"—")+'</span>'+
+            (ct.categoria==="Arrendamento"&&ct.area>0?'<span><i>Área · sc/ha</i>'+nf(ct.area,2)+' ha · '+nf(ct.scha,0)+' sc/ha</span>':'')+
+            '<span><i>Contratado</i>'+nf(ct.sacas,0)+' sc</span>'+
+            '<span><i>Cumprido</i>'+nf(it.cumprido,0)+' sc</span>'+
+            '<span class="'+(done?"ok":"")+'"><i>Restante</i>'+(done?"cumprido":nf(it.restante,0)+" sc")+'</span>'+
+            (ct.vencimento?'<span class="'+(venc!=null&&venc<0&&!done?"venc":"")+'"><i>Vencimento</i>'+dataBR(ct.vencimento)+'</span>':'')+
+            (ct.tipo==="venda"&&ct.preco>0?'<span><i>Preço saca</i>'+moeda(ct.preco)+'</span>':'')+
+            (ct.categoria==="Venda"&&ct.preco>0?'<span><i>Valor a receber</i>'+moeda(ct.sacas*ct.preco)+'</span>':'')+
+            (ct.banco?'<span><i>Banco</i>'+esc(ct.banco)+'</span>':'')+
+          '</div>'+
+          (ct.obs?'<p class="ct-obs">'+esc(ct.obs)+'</p>':'')+
+          (cgs.length?
+            '<details class="ct-cargas"><summary>Cargas entregues ('+cgs.length+') · '+nf(cgSc,1)+' sc</summary>'+
+            '<table class="cgt"><thead><tr><th>Data</th><th>Romaneio</th><th>Placa</th><th>Motorista</th><th class="num">Sacas</th></tr></thead><tbody>'+
+            cgs.map(c=>'<tr><td class="mono">'+dataBR(c.data)+'</td><td class="mono">'+esc(c.romaneio||c.codigo||"—")+'</td><td class="mono">'+esc(c.placa||"—")+'</td><td>'+esc(c.motorista||"—")+'</td><td class="num mono forte">'+nf(c.baixa.sacas_final,1)+'</td></tr>').join("")+
+            '<tr class="cgt-tot"><td colspan="4">Total entregue · '+esc(ct.destino||"—")+'</td><td class="num mono">'+nf(cgSc,1)+'</td></tr>'+
+            '</tbody></table>'+
+            (multiDest?'<p class="ct-note">Essas são as entregas do destino <b>'+esc(ct.destino||"—")+'</b>, distribuídas entre os contratos por ordem de vencimento. Este contrato absorveu '+nf(it.cumprido,0)+' sc.</p>':'')+
+            '</details>' : '')+
         '</div>'+
-        (ct.obs?'<p class="ct-obs">'+esc(ct.obs)+'</p>':'')+
-      '</div>';
+      '</details>';
     });
     h += '</div>';
   }
