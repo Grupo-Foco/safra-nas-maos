@@ -873,6 +873,19 @@ details.ct[open] .ct-chev{transform:rotate(180deg)}
 .cgt .forte{font-weight:700;color:var(--green)}
 .cgt-tot td{font-weight:700;border-top:1px solid var(--line);background:var(--line-soft)}
 .ct-note{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+/* Compras: chips de custo por categoria + status + fotos no modal */
+.cst-cat{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.cst-chip{display:inline-flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-weight:700;font-size:13px}
+.cst-chip i{font-style:normal;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;margin-bottom:1px}
+.cp-st{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;padding:2px 7px;border-radius:999px;vertical-align:middle}
+.cp-st.ok{background:var(--leaf-soft,#e5efe2);color:var(--leaf-dk)}
+.cp-st.lida{background:var(--blue-soft,#e4edf6);color:var(--blue,#2f5f93)}
+.cp-st.pend{background:var(--gold-soft,#f1e9d0);color:var(--gold-dk)}
+.cp-fotos{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.cp-fotos .foto-slot{width:110px}
+.cp-ocr{margin-top:4px}
+.cp-ocr summary{cursor:pointer;font-size:12px;color:var(--muted);font-weight:700}
+.cp-ocr pre{white-space:pre-wrap;font-size:11.5px;background:var(--line-soft);padding:8px;border-radius:8px;max-height:160px;overflow:auto;margin-top:6px}
 .confere{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:18px 18px 14px}
 .confere-t{font-weight:800;color:var(--green);margin-bottom:14px;display:flex;align-items:center;gap:10px}
 .confere-linha{display:flex;justify-content:space-between;align-items:baseline;padding:6px 0;font-weight:700;color:var(--text)}
@@ -997,7 +1010,7 @@ details.ct[open] .ct-chev{transform:rotate(180deg)}
 
 <script>
 "use strict";
-const APP_VERSION = "2.186.0";
+const APP_VERSION = "2.187.0";
 const DEV = "Rodolfo C Pinheiro";
 
 /* ═══════════════════════════════════════════════════
@@ -1082,7 +1095,7 @@ const SUPABASE = {
 /* Blocos de estado que sobem para a nuvem */
 const BLOCOS = ["talhoes","cargas","armazens","caminhoes","silocap","bases","chuva",
                 "lavoura","produtos","aplicacoes","entradas","docs","mapa","visitas","contratos","hist","pedidos","maquinas","abastec","diesel","remanescente","pontoschuva",
-                "funcionarios","rhferias","rhretiradas","consultor","remocoes"];
+                "funcionarios","rhferias","rhretiradas","consultor","compras","remocoes"];
 
 /* fetch com tempo-limite: se o servidor não responde, vira erro claro em vez de
    travar pra sempre (ex.: login preso em "Aguarde…"). */
@@ -3078,6 +3091,8 @@ const MODULOS = [
       resumo:()=>{const R=resumoDolar(dolarCache()); return R? "R$ "+nf(R.atual.venda,4)+" · "+(R.atual.var_pct>=0?"+":"")+nf(R.atual.var_pct,2)+"%" : "Toque para ver o dólar";} },
     { id:"contratos",  ic:"documentos", nome:"Contratos", desc:"Venda e arrendamento · abatidos pela colheita", pronto:true,
       resumo:f=>{const n=contratosDe(f.id).length; return n? n+" contrato(s) a cumprir" : "Cadastre os contratos";} },
+    { id:"compras",    ic:"documentos", nome:"Compras", desc:"Fotos de notas e recibos · leitura automática e custo por categoria", pronto:true,
+      resumo:f=>{const c=comprasDe(f.id); return c.length? c.length+" compra(s) · "+moeda(resumoCompras(f.id).total) : "Lance a primeira compra";} },
     { id:"financeiro", ic:"financeiro", nome:"Financeiro", desc:"Gastos do Gestão Financeira · dashboard por categoria", pronto:true,
       resumo:f=>"Gastos da fazenda, por categoria · leitura do financeiro" },
     { id:"diesel",     ic:"diesel",     nome:"Diesel e manutenção", desc:"Gastos do financeiro · diesel, peças e serviços", pronto:true },
@@ -3974,7 +3989,7 @@ function render(){
   if(App.tela==="fazendas")      h += telaFazendas();
   else if(App.tela==="fazenda")  h += telaFazenda();
   else if(App.tela==="modulo" && !podeModulo(App.fazendaId, App.moduloId)){ App.tela="fazenda"; h += telaFazenda(); }
-  else if(App.tela==="modulo")   h += (App.moduloId==="talhoes" ? telaTalhoes() : App.moduloId==="colheita" ? telaColheita() : App.moduloId==="chuva" ? telaChuva() : App.moduloId==="operacoes" ? telaOperacoes() : App.moduloId==="lavoura" ? telaLavoura() : App.moduloId==="estoque" ? telaEstoque() : App.moduloId==="ndvi" ? telaMapa() : App.moduloId==="tempo" ? telaTempo() : App.moduloId==="cotacoes" ? telaCotacoes() : App.moduloId==="documentos" ? telaDocumentos() : App.moduloId==="visitas" ? telaVisitas() : App.moduloId==="rh" ? telaRH() : App.moduloId==="contratos" ? telaContratos() : App.moduloId==="safras" ? telaHistorico() : App.moduloId==="diesel" ? telaDiesel() : App.moduloId==="maquinario" ? telaMaquinario() : App.moduloId==="financeiro" ? telaFinanceiro() : telaModulo());
+  else if(App.tela==="modulo")   h += (App.moduloId==="talhoes" ? telaTalhoes() : App.moduloId==="colheita" ? telaColheita() : App.moduloId==="chuva" ? telaChuva() : App.moduloId==="operacoes" ? telaOperacoes() : App.moduloId==="lavoura" ? telaLavoura() : App.moduloId==="estoque" ? telaEstoque() : App.moduloId==="ndvi" ? telaMapa() : App.moduloId==="tempo" ? telaTempo() : App.moduloId==="cotacoes" ? telaCotacoes() : App.moduloId==="documentos" ? telaDocumentos() : App.moduloId==="visitas" ? telaVisitas() : App.moduloId==="rh" ? telaRH() : App.moduloId==="contratos" ? telaContratos() : App.moduloId==="compras" ? telaCompras() : App.moduloId==="safras" ? telaHistorico() : App.moduloId==="diesel" ? telaDiesel() : App.moduloId==="maquinario" ? telaMaquinario() : App.moduloId==="financeiro" ? telaFinanceiro() : telaModulo());
   else if(App.tela==="panorama") h += telaPanorama();
   document.getElementById("root").innerHTML = h;
   Sync.render();
@@ -7382,6 +7397,236 @@ async function atualizarDolar(){
    TELA — Documentos
    ═══════════════════════════════════════════════════ */
 let _fTipoDoc = "";
+
+/* ═══════════════════════════════════════════════════
+   COMPRAS — fotos de notas/recibos de compras das fazendas
+   O funcionário tira foto do pedido/nota/recibo (offline) → sobe
+   quando houver internet → a leitura automática (Google Vision via
+   Edge Function) extrai os campos para o financeiro conferir o custo.
+   Fase 1: captura + leitura + custo por categoria (sem conciliação).
+   ═══════════════════════════════════════════════════ */
+const CATEGORIAS_COMPRA = ["Manutenção","Peças","Combustível","Serviço","Insumo","Ferramenta","Material","Frete","Alimentação","Outros"];
+const OCR_FUNC = "compras-ocr";   // Edge Function do Supabase (a implantar com a chave da Google Vision)
+let _fCatCompra = "";
+function kCompras(f){ return "faz_"+f+"_compras"; }
+function comprasDe(f){ return _semRemovidos(f, "compras", Store.get(kCompras(f), [])); }
+function fotosDaCompra(c){ return Array.isArray(c.fotos)? c.fotos : []; }
+/* "1.234,56" / "1234,56" / "1234.56" → número */
+function _valCompra(v){
+  if(typeof v==="number") return v;
+  let s=String(v==null?"":v).replace(/[^0-9,.-]/g,"").replace(/\.(?=\d{3}(\D|$))/g,"").replace(",",".");
+  const n=parseFloat(s); return isNaN(n)?0:n;
+}
+function salvarCompra(f, c, id){
+  const l = comprasDe(f);
+  const dados = {
+    fornecedor:(c.fornecedor||"").trim(), cnpj:(c.cnpj||"").trim(),
+    doc:(c.doc||"").trim(), data:c.data||"", categoria:c.categoria||"",
+    valor:_valCompra(c.valor), vencimento:c.vencimento||"", obs:(c.obs||"").trim(),
+    fotos:Array.isArray(c.fotos)?c.fotos:[], status:c.status||"pendente",
+    ocr: c.ocr||null, por: c.por||(typeof _quemLanca==="function"?_quemLanca():"") };
+  if(id){ const i=l.findIndex(x=>x.id===id); if(i<0) return null;
+    l[i]=Object.assign({},l[i],dados); Store.set(kCompras(f),l); return l[i]; }
+  const novo=Object.assign({id:"cp_"+Date.now().toString(36)+Math.random().toString(36).slice(2,4),
+    fazenda_id:f, criado_em:new Date().toISOString()}, dados);
+  l.push(novo); Store.set(kCompras(f),l); return novo;
+}
+function apagarCompra(f,id){
+  const c=comprasDe(f).find(x=>x.id===id);
+  if(c) fotosDaCompra(c).forEach(ft=>{ if(ft.path){ removerArquivo(ft.path); stApagar(ft.path); } });
+  _marcarRemovido(f, "compras", [id]);
+  Store.set(kCompras(f), comprasDe(f).filter(x=>x.id!==id));
+}
+function resumoCompras(f){
+  const l=comprasDe(f); const porCat={}; let total=0;
+  l.forEach(c=>{ const v=Number(c.valor)||0; total+=v; const k=c.categoria||"Sem categoria"; porCat[k]=(porCat[k]||0)+v; });
+  return { total, porCat, n:l.length };
+}
+
+function telaCompras(){
+  const f=acharFazenda(App.fazendaId);
+  if(!f){ App.tela="fazendas"; return telaFazendas(); }
+  const todos=comprasDe(f.id);
+  let l=_fCatCompra ? todos.filter(c=>(c.categoria||"")===_fCatCompra) : todos.slice();
+  l.sort((a,b)=>(b.data||b.criado_em||"").localeCompare(a.data||a.criado_em||""));
+  const R=resumoCompras(f.id);
+  const semFoto=todos.filter(c=>!fotosDaCompra(c).length).length;
+  const aConf=todos.filter(c=>c.status!=="conferida").length;
+
+  let h='<div class="wrap wrap-wide">';
+  h+='<div class="farm-head"><button class="btn-back" onclick="irPara(\'fazenda\')">← '+esc(f.nome)+'</button>'+
+    '<div class="farm-head-mid"><h1>Compras</h1><p>Fotos de notas e recibos · custo por categoria</p></div></div>';
+  h+='<div class="kpis kpis-4">'+
+    kpi("Compras", todos.length, R.n?moeda(R.total)+" no total":"nenhuma ainda")+
+    kpi("A conferir", aConf, aConf?"revisar os dados":"tudo conferido")+
+    kpi("Sem foto", semFoto, semFoto?"anexe a nota":"todas com foto")+
+    kpi("Custo total", nf(R.total,2), "R$ · todas as categorias")+
+  '</div>';
+  h+='<div class="acts"><button class="btn-act primary" onclick="modalCompra()">+ Nova compra</button>'+
+    (todos.length?'<select class="sel-f" onchange="_fCatCompra=this.value;render()">'+
+      '<option value="">Todas as categorias</option>'+
+      CATEGORIAS_COMPRA.map(t=>'<option '+(_fCatCompra===t?'selected':'')+'>'+esc(t)+'</option>').join("")+
+      '</select>':'')+'</div>';
+  if(R.n){
+    h+='<div class="cst-cat">';
+    Object.keys(R.porCat).sort((a,b)=>R.porCat[b]-R.porCat[a]).forEach(k=>{
+      h+='<span class="cst-chip"><i>'+esc(k)+'</i>'+moeda(R.porCat[k])+'</span>'; });
+    h+='</div>';
+  }
+  if(!todos.length)
+    return h+'<div class="empty"><strong>Nenhuma compra lançada</strong>O funcionário tira foto do pedido, nota ou recibo. A foto fica no aparelho e sobe quando houver internet; a leitura preenche fornecedor, valor e vencimento para você conferir.</div></div>';
+  if(!l.length)
+    return h+'<div class="empty"><strong>Nada nesta categoria</strong>Troque o filtro.</div></div>';
+
+  h+='<div class="docs">';
+  l.forEach(c=>{
+    const n=diasAte(c.vencimento);
+    const estado=n==null?"":n<0?"venc":n<=15?"perto":"";
+    const foto=fotosDaCompra(c)[0];
+    const st = c.status==="conferida"?'<span class="cp-st ok">conferida</span>':
+               (c.ocr&&c.ocr.texto)?'<span class="cp-st lida">lida</span>':
+               '<span class="cp-st pend">a conferir</span>';
+    h+='<div class="doc'+(estado?" "+estado:"")+'">'+
+      '<div class="doc-top"><div><b>'+esc(c.fornecedor||"Compra sem fornecedor")+'</b>'+
+        (c.categoria?'<span class="doc-tipo">'+esc(c.categoria)+'</span>':'')+st+'</div>'+
+        '<div class="doc-acts">'+
+          (foto?'<button class="bx" onclick="verFotoVisita(\''+esc(foto.path)+'\')">👁 Foto</button>':'')+
+          '<button onclick="modalCompra(\''+c.id+'\')">Abrir</button>'+
+          '<button class="rm" onclick="excluirCompra(\''+c.id+'\')">✕</button>'+
+        '</div></div>'+
+      '<div class="doc-meta">'+
+        (c.valor>0?'<span><i>Valor</i>'+moeda(c.valor)+'</span>':'<span class="sem"><i>Valor</i>a preencher</span>')+
+        (c.doc?'<span><i>Nº</i>'+esc(c.doc)+'</span>':'')+
+        (c.cnpj?'<span><i>CNPJ</i>'+esc(c.cnpj)+'</span>':'')+
+        (c.data?'<span><i>Data</i>'+dataBR(c.data)+'</span>':'')+
+        (c.vencimento?'<span class="'+estado+'"><i>Vencimento</i>'+dataBR(c.vencimento)+(n!=null?' <u>'+(n<0?Math.abs(n)+" dias atrás":n===0?"hoje":"em "+n+" dias")+'</u>':'')+'</span>':'')+
+        (fotosDaCompra(c).length?'<span><i>Fotos</i>'+fotosDaCompra(c).length+'</span>':'<span class="sem"><i>Foto</i>não anexada</span>')+
+      '</div>'+
+      (c.obs?'<p class="doc-obs">'+esc(c.obs)+'</p>':'')+
+    '</div>';
+  });
+  h+='</div>';
+  h+='<p class="resumo-obs">As fotos sobem para a nuvem e ficam também no aparelho, para abrir sem internet. A leitura automática preenche os campos para você conferir — o financeiro usa isso para checar se o que vão pagar foi de fato comprado pelas fazendas.</p>';
+  return h+'</div>';
+}
+
+function modalCompra(id){
+  const f=acharFazenda(App.fazendaId); if(!f) return;
+  const c = id ? comprasDe(f.id).find(x=>x.id===id) : null;
+  const hoje=new Date().toISOString().slice(0,10);
+  window._compraFotos=[];
+  const jaTem = c ? fotosDaCompra(c).length : 0;
+  const optsCat = CATEGORIAS_COMPRA.map(t=>'<option '+((c&&c.categoria===t)?'selected':'')+'>'+esc(t)+'</option>').join("");
+  document.getElementById("modal-root").innerHTML=
+  '<div class="overlay" onclick="if(event.target===this)fecharModal()"><div class="modal modal-lg">'+
+    '<h2>'+(c?"Compra":"Nova compra")+'</h2>'+
+    '<p class="sub">Tire foto da nota/recibo. Depois toque em <b>Ler automático</b> para preencher os campos — confira e salve.</p>'+
+    (c&&fotosDaCompra(c).length?'<div class="cp-fotos">'+fotosDaCompra(c).map((ft,i)=>_slotFoto("cpf"+i, ft.path)).join("")+'</div>':'')+
+    '<label class="drop" for="cp-file"><b id="cp-lbl">'+(jaTem?jaTem+" foto(s) · adicionar mais":"Tirar ou anexar foto da nota/recibo")+'</b>'+
+      '<span>Foto do pedido, nota ou recibo · até 5 · máx. 20 MB</span>'+
+      '<input id="cp-file" type="file" accept="image/*" multiple onchange="escolherFotoCompra(this,'+jaTem+')"></label>'+
+    (c && fotosDaCompra(c).length ? '<button class="btn-act" style="margin:0 0 12px" onclick="lerCompraOCR(\''+c.id+'\')">📷 Ler automático (foto → campos)</button>' : '')+
+    '<div class="frm">'+
+      '<div><label for="cp-forn">Fornecedor</label><input id="cp-forn" value="'+esc(c?c.fornecedor:"")+'" placeholder="Nome da loja/fornecedor"></div>'+
+      '<div class="g2">'+
+        '<div><label for="cp-cat">Categoria</label><select id="cp-cat"><option value="">—</option>'+optsCat+'</select></div>'+
+        '<div><label for="cp-val">Valor total (R$)</label><input id="cp-val" inputmode="decimal" value="'+(c&&c.valor?nf(c.valor,2):"")+'" placeholder="0,00"></div>'+
+      '</div>'+
+      '<div class="g2">'+
+        '<div><label for="cp-doc">Nº da nota/pedido</label><input id="cp-doc" value="'+esc(c?c.doc:"")+'" placeholder="opcional"></div>'+
+        '<div><label for="cp-cnpj">CNPJ</label><input id="cp-cnpj" value="'+esc(c?c.cnpj:"")+'" placeholder="opcional"></div>'+
+      '</div>'+
+      '<div class="g2">'+
+        '<div><label for="cp-data">Data da compra</label><input id="cp-data" type="date" value="'+esc(c?c.data:hoje)+'"></div>'+
+        '<div><label for="cp-venc">Vencimento (boleto)</label><input id="cp-venc" type="date" value="'+esc(c?c.vencimento:"")+'"></div>'+
+      '</div>'+
+      '<div><label for="cp-obs">Observação</label><textarea id="cp-obs" rows="2" placeholder="O que foi comprado, para qual máquina/talhão…">'+esc(c?c.obs:"")+'</textarea></div>'+
+      (c&&c.ocr&&c.ocr.texto?'<details class="cp-ocr"><summary>Texto lido da foto</summary><pre>'+esc(c.ocr.texto)+'</pre></details>':'')+
+    '</div>'+
+    '<div class="modal-acts"><button class="btn-cancel" onclick="fecharModal()">Cancelar</button>'+
+      (c?'<button class="btn-rasc" onclick="gravarCompra(\''+c.id+'\',true)">Marcar conferida</button>':'')+
+      '<button class="btn-save" onclick="gravarCompra('+(c?'\''+c.id+'\'':'null')+')">Salvar</button>'+
+    '</div></div></div>';
+  if(c) fotosDaCompra(c).forEach((ft,i)=>pintarArquivo(ft.path,"cpf"+i));
+}
+function escolherFotoCompra(input, jaTem){
+  const arqs=[...(input.files||[])];
+  const lbl=document.getElementById("cp-lbl");
+  const rest=Math.max(0,5-(jaTem||0));
+  const bons=arqs.filter(a=>a.size<=20*1024*1024).slice(0,rest);
+  if(arqs.some(a=>a.size>20*1024*1024)) toast("Foto acima de 20 MB foi ignorada");
+  if(arqs.length>rest) toast("Máximo de 5 fotos por compra");
+  window._compraFotos=bons;
+  if(lbl) lbl.textContent = bons.length? bons.length+" nova(s) foto(s) selecionada(s)" : "Nenhuma foto";
+}
+function _coletaCompra(){
+  const g=i=>String((document.getElementById(i)||{}).value||"").trim();
+  return { fornecedor:g("cp-forn"), categoria:g("cp-cat"), valor:g("cp-val"),
+    doc:g("cp-doc"), cnpj:g("cp-cnpj"), data:g("cp-data"), vencimento:g("cp-venc"), obs:g("cp-obs") };
+}
+async function gravarCompra(id, conferir){
+  const f=acharFazenda(App.fazendaId); if(!f) return;
+  const antiga = id ? comprasDe(f.id).find(x=>x.id===id) : null;
+  const dados=_coletaCompra();
+  const novas=window._compraFotos||[];
+  const fotosExist=antiga?fotosDaCompra(antiga):[];
+  dados.fotos=fotosExist.slice();
+  if(antiga&&antiga.ocr) dados.ocr=antiga.ocr;
+  dados.status = conferir ? "conferida" : (antiga?antiga.status:"pendente");
+  if(!dados.fornecedor && !dados.valor && !novas.length && !fotosExist.length){
+    toast("Tire a foto ou preencha ao menos fornecedor/valor"); return; }
+  const salvo=salvarCompra(f.id, dados, id);
+  if(novas.length && salvo){
+    const fotos=fotosExist.slice();
+    for(let k=0;k<novas.length;k++){
+      const a=novas[k]; const ext=(a.name.match(/\.[a-z0-9]+$/i)||[".jpg"])[0].toLowerCase();
+      const caminho=f.id+"/compra-"+salvo.id+"-"+Date.now().toString(36)+k+ext;
+      try{ await enviarArquivo(caminho, a); fotos.push({path:caminho, nome:a.name, tamanho:a.size}); }catch(e){}
+    }
+    salvarCompra(f.id, Object.assign({},dados,{fotos}), salvo.id);
+  }
+  window._compraFotos=[]; fecharModal();
+  toast(conferir?"Compra conferida":(id?"Compra salva":"Compra lançada")); render();
+}
+function excluirCompra(id){
+  const f=acharFazenda(App.fazendaId);
+  const c=comprasDe(f.id).find(x=>x.id===id); if(!c) return;
+  if(!confirm("Remover esta compra?"+(fotosDaCompra(c).length?"\nAs fotos também saem da nuvem.":""))) return;
+  apagarCompra(f.id,id); toast("Compra removida"); render();
+}
+/* Leitura automática: envia o caminho da foto à Edge Function, que chama a
+   Google Vision e devolve texto + campos (CNPJ, valor, data, vencimento). */
+async function lerCompraOCR(id){
+  const f=acharFazenda(App.fazendaId); const c=comprasDe(f.id).find(x=>x.id===id);
+  if(!c){ toast("Salve a compra com a foto primeiro"); return; }
+  const foto=fotosDaCompra(c)[0];
+  if(!foto){ toast("Anexe a foto da nota antes de ler"); return; }
+  if(!navigator.onLine){ toast("A leitura automática precisa de internet"); return; }
+  toast("Lendo a foto…");
+  try{
+    const t=await Auth.token();
+    const r=await fetch(SUPABASE.url+"/functions/v1/"+OCR_FUNC, {
+      method:"POST",
+      headers:{ "Content-Type":"application/json", "apikey":SUPABASE.anonKey, "Authorization":"Bearer "+t },
+      body: JSON.stringify({ path: foto.path }) });
+    if(r.status===404){ toast("Leitura automática ainda não configurada no servidor"); return; }
+    if(!r.ok){ toast("Não consegui ler a foto (erro "+r.status+")"); return; }
+    const d=await r.json();
+    const campos=d.campos||d||{};
+    const set=(i,v)=>{ const el=document.getElementById(i); if(el&&v!=null&&v!=="") el.value=v; };
+    set("cp-forn", campos.fornecedor);
+    set("cp-cnpj", campos.cnpj);
+    set("cp-doc",  campos.doc||campos.numero);
+    set("cp-val",  campos.valor!=null&&campos.valor!==""?nf(_valCompra(campos.valor),2):"");
+    set("cp-data", campos.data);
+    set("cp-venc", campos.vencimento);
+    const dados=_coletaCompra(); dados.fotos=fotosDaCompra(c);
+    dados.ocr={ texto:(d.texto||""), lido_em:new Date().toISOString() };
+    dados.status = c.status==="conferida"?"conferida":"lida";
+    salvarCompra(f.id, dados, id);
+    toast("Foto lida — confira os campos e salve");
+  }catch(e){ toast("Falha na leitura: "+(e&&e.message||e)); }
+}
 
 function telaDocumentos(){
   const f = acharFazenda(App.fazendaId);
