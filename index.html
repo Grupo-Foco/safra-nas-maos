@@ -951,6 +951,9 @@ details.ct[open] .ct-chev{transform:rotate(180deg)}
 .lnk{background:none;border:none;color:var(--muted);font-size:12.5px;text-decoration:underline;
   padding:4px 2px}
 .lnk:hover{color:var(--green)}
+.add-faz{background:none;border:1.5px dashed #cdd3c2;color:var(--muted);font-size:13px;font-weight:600;
+  padding:8px 20px;border-radius:999px;cursor:pointer;transition:all .15s}
+.add-faz:hover{border-color:var(--green);color:var(--green)}
 
 .banner-btn{background:rgba(0,0,0,.08);border:none;border-radius:6px;padding:3px 10px;
   font-family:var(--mono);font-size:11.5px;font-weight:700;color:inherit;margin-left:6px}
@@ -4048,11 +4051,6 @@ function podeCriarFazenda(){ return souGestorDeAlguma(); }
 function telaFazendas(){
   const l = fazendas();
   let h='<div class="wrap">';
-  if(podeCriarFazenda()){
-    h+='<label class="lbl" for="nova-faz">Nome da fazenda</label>';
-    h+='<input id="nova-faz" class="field-lg" placeholder="Ex: Fazenda Santa Angelina" onkeydown="if(event.key===\'Enter\')cadastrarRapido()">';
-    h+='<button class="btn-primary" onclick="cadastrarRapido()">Cadastrar nova fazenda</button>';
-  }
   if(SUPABASE.ligado() && Auth.logado() && souGestorDeAlguma())
     h+='<button class="btn-back" style="width:100%;margin-top:10px;justify-content:center" onclick="modalAcessos()">Acessos da equipe</button>';
 
@@ -4062,7 +4060,7 @@ function telaFazendas(){
 
   if(!l.length){
     h+='<div class="empty"><strong>Nenhuma fazenda cadastrada</strong>'+
-       'Digite o nome acima para criar a primeira. Depois você completa produtor, município e talhões.</div>';
+       'Toque em <b>+ fazenda</b> abaixo para criar a primeira. Depois você completa produtor, município e talhões.</div>';
   }else{
     l.forEach(f=>{
       const loc=[f.produtor, f.municipio&&(f.municipio+(f.uf?"/"+f.uf:""))].filter(Boolean).join(" · ");
@@ -4073,6 +4071,8 @@ function telaFazendas(){
          '<span class="chev" onclick="irPara(\'fazenda\',{fazendaId:\''+f.id+'\'})">›</span></div>';
     });
   }
+  if(podeCriarFazenda())
+    h+='<div style="text-align:center;margin-top:18px"><button class="add-faz" onclick="abrirCadastro(\'\')">+ fazenda</button></div>';
   h+=(souGestorDeAlguma()?'<div class="rodape">'+
       '<button class="lnk" onclick="exportarTudo()">Baixar cópia de segurança</button>'+
       '<button class="lnk" onclick="importarTudo()">Restaurar cópia</button>'+
