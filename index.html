@@ -1010,7 +1010,7 @@ details.ct[open] .ct-chev{transform:rotate(180deg)}
 
 <script>
 "use strict";
-const APP_VERSION = "2.187.5";
+const APP_VERSION = "2.187.6";
 const DEV = "Rodolfo C Pinheiro";
 
 /* ═══════════════════════════════════════════════════
@@ -10825,22 +10825,10 @@ function migrarTudoTonelada(){
    unidade (t, kg, L, sc, Bag, un…), editável no pedido e no produto. Deixar a
    migração ligada apagaria a unidade correta num aparelho novo ao sincronizar. */
 
-/* ── SSO Central FOCO ──────────────────────────────────────────────
-   Adota a sessão do Central (mesma origem, mesmo Supabase/auth).
-   Central guarda em 'cf_sessao' (chave crua); o Safra lê 'sm_sb_sessao'.
-   Formato idêntico: {token, refresh, expira, user}. */
-(function(){
-  try{
-    if(new URLSearchParams(location.search).get('from')==='central'){ try{ sessionStorage.setItem('cf_from','1'); }catch(e){} }
-    if(localStorage.getItem('sm_sb_sessao')) return;            // já logado no Safra
-    var raw = localStorage.getItem('cf_sessao'); if(!raw) return;
-    var s = JSON.parse(raw);
-    if(!s || !s.token || !s.user) return;                      // sem sessão utilizável
-    if(s.expira && Date.now() > s.expira) return;              // sessão do Central expirada → login normal
-    localStorage.setItem('sm_sb_sessao', JSON.stringify({ token:s.token, refresh:s.refresh, expira:s.expira, user:s.user }));
-    try{ sessionStorage.setItem('cf_from','1'); }catch(e){}    // mantém o botão "voltar ao Central"
-  }catch(e){}
-})();
+/* SSO do Central FOCO: desativado por ora. O Safra tem usuários que logam por
+   e-mail (identidade ≠ do CPF do Central), então adotar a sessão do Central
+   caía numa conta vazia. Reativar só após unificar as identidades (CPF↔conta
+   que possui os dados). Até lá, o Safra usa o seu próprio login. */
 
 render();
 if(SUPABASE.ligado() && Auth.logado()) Sync.rodar();
