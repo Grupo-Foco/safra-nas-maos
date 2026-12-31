@@ -1010,7 +1010,7 @@ details.ct[open] .ct-chev{transform:rotate(180deg)}
 
 <script>
 "use strict";
-const APP_VERSION = "2.187.7";
+const APP_VERSION = "2.187.8";
 const DEV = "Rodolfo C Pinheiro";
 
 /* ═══════════════════════════════════════════════════
@@ -3569,7 +3569,13 @@ async function gravarNovaSenha(){
 }
 function sairDaConta(){
   if(!confirm("Sair da conta?\n\nOs dados continuam neste aparelho.")) return;
-  Auth.sair(); toast("Você saiu"); render();
+  Auth.sair();
+  // Logout unificado: se entrou pelo Central, encerra a sessão do Central também e volta pro login do Central
+  if(localStorage.getItem('cf_sessao')){
+    try{ localStorage.removeItem('cf_sessao'); sessionStorage.removeItem('cf_from'); sessionStorage.removeItem('cf_solo'); }catch(e){}
+    location.href='https://grupo-foco.github.io/central-foco/'; return;
+  }
+  toast("Você saiu"); render();
 }
 
 /* ── Equipe e acessos ──────────────────────── */
@@ -10833,7 +10839,7 @@ function migrarTudoTonelada(){
    cair na conta que possui os dados), senão entra numa conta vazia. */
 (function(){
   try{
-    if(new URLSearchParams(location.search).get('from')==='central'){ try{ sessionStorage.setItem('cf_from','1'); }catch(e){} }
+    var _q=new URLSearchParams(location.search); if(_q.get('from')==='central'){ try{ sessionStorage.setItem('cf_from','1'); if(_q.get('solo')==='1') sessionStorage.setItem('cf_solo','1'); }catch(e){} }
     if(localStorage.getItem('sm_sb_sessao')) return;            // já logado no Safra
     var raw = localStorage.getItem('cf_sessao'); if(!raw) return;
     var s = JSON.parse(raw);
@@ -10884,8 +10890,10 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")){
 /* Botão "voltar ao Central FOCO" — aparece só quando o app foi aberto pelo Central (?from=central) */
 (function(){
   try{
-    var veioDoCentral = new URLSearchParams(location.search).get('from')==='central';
-    if(veioDoCentral){ try{ sessionStorage.setItem('cf_from','1'); }catch(e){} }
+    var _qs = new URLSearchParams(location.search);
+    var veioDoCentral = _qs.get('from')==='central';
+    if(veioDoCentral){ try{ sessionStorage.setItem('cf_from','1'); if(_qs.get('solo')==='1') sessionStorage.setItem('cf_solo','1'); }catch(e){} }
+    try{ if(sessionStorage.getItem('cf_solo')==='1') return; }catch(e){}   // acesso único: nada no Central → sem botão
     var mostrar = veioDoCentral || (function(){ try{ return sessionStorage.getItem('cf_from')==='1'; }catch(e){ return false; } })();
     if(!mostrar) return;
     function add(){
