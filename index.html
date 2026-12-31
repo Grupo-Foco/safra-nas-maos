@@ -1658,6 +1658,7 @@ const Sync = {
     if(!SUPABASE.ligado() || !Auth.logado() || !navigator.onLine) { this.render(); return; }
     if(this._rodando) return;
     this._rodando = true;
+    const _nFazAntes = fazendas().length;
     try{
       await Acesso.carregar();   // papel por fazenda antes de decidir o que empurrar
       await this.subir();
@@ -1665,6 +1666,9 @@ const Sync = {
       await flushArquivos();
       if(!this.pending()) Store.del("sync_erro");
       this.render();
+      // 1º load: o render inicial pintou a tela de seleção vazia; quando o sync
+      // trouxe as fazendas (a lista mudou), repinta — sem tocar em edição/modal.
+      try{ if(typeof App!=="undefined" && App.tela==="fazendas" && fazendas().length!==_nFazAntes && !(typeof _modalAberto==="function" && _modalAberto())) render(); }catch(e){}
     }catch(e){ Store.set("sync_erro", String(e.message||e)); this.render(); }
     finally{ this._rodando = false; }
   },
