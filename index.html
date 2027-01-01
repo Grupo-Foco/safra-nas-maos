@@ -12,6 +12,8 @@
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icone.svg">
 <title>Safra nas Mãos · FOCO Agropecuária</title>
+<link rel="icon" type="image/svg+xml" href="foco-icon.svg">
+<link rel="mask-icon" href="foco-mask.svg" color="#22392B">
 <style>
 :root{
   /* Identidade Grupo Foco — alinhada ao Gestão Financeira */
@@ -3265,7 +3267,7 @@ function _aplicarRecarregamento(){
   window._recarregando=true; location.reload();
 }
 
-const App = { tela:"fazendas", fazendaId:null, moduloId:null };
+const App = { tela:"fazendas", fazendaId:null, moduloId:null, atalho:null };
 function irPara(tela, o){ Object.assign(App,{tela},o||{}); window.scrollTo(0,0); render();
   // Chegou no porto seguro (lista de fazendas) com atualização pendente? aplica agora.
   if(window._recarregarPendente && App.tela==="fazendas") _aplicarRecarregamento(); }
@@ -4064,17 +4066,20 @@ function telaFazendas(){
     h+='<button class="panorama" onclick="irPara(\'panorama\')">'+ICON.panorama+
        '<span><b>Panorama geral</b>A situação técnica de todas as fazendas numa tela só: culturas, chuva, colheita e pendências.</span></button>';
 
+  if(App.atalho==='estoque')
+    h+='<div class="empty" style="background:#eef3e7;border-style:solid;margin-bottom:12px"><strong>📦 Estoque Foco</strong>Escolha a fazenda para abrir o estoque de peças dela.</div>';
   if(!l.length){
     h+='<div class="empty"><strong>Nenhuma fazenda cadastrada</strong>'+
        'Toque em <b>+ fazenda</b> abaixo para criar a primeira. Depois você completa produtor, município e talhões.</div>';
   }else{
+    const _go=f=> App.atalho==='estoque' ? ("irPara('modulo',{fazendaId:'"+f.id+"',moduloId:'pecas'})") : ("irPara('fazenda',{fazendaId:'"+f.id+"'})");
     l.forEach(f=>{
       const loc=[f.produtor, f.municipio&&(f.municipio+(f.uf?"/"+f.uf:""))].filter(Boolean).join(" · ");
       h+='<div class="farm-card">'+
-         '<div style="flex:1;cursor:pointer" onclick="irPara(\'fazenda\',{fazendaId:\''+f.id+'\'})">'+
+         '<div style="flex:1;cursor:pointer" onclick="'+_go(f)+'">'+
            '<h3>'+esc(f.nome)+'</h3><p>'+(loc?esc(loc)+" · ":"")+
            f.talhoes+' talhões · '+f.hectares.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ha · safra '+esc(f.safra)+'</p></div>'+
-         '<span class="chev" onclick="irPara(\'fazenda\',{fazendaId:\''+f.id+'\'})">›</span></div>';
+         '<span class="chev" onclick="'+_go(f)+'">›</span></div>';
     });
   }
   if(podeCriarFazenda())
@@ -7723,8 +7728,8 @@ function telaPecas(){
   const abaixo=S.filter(x=>x.peca.minimo>0 && x.saldo<=x.peca.minimo).length;
   const T=(k,n)=>'<button onclick="_pecaAba=\''+k+'\';render()" style="padding:9px 15px;border-radius:9px;border:1px solid var(--linha,#ddd);background:'+(_pecaAba===k?'var(--green,#2d5c3f)':'transparent')+';color:'+(_pecaAba===k?'#fff':'var(--tinta,#333)')+';font-weight:600;font-size:13px;cursor:pointer">'+n+'</button>';
   let h='<div class="wrap wrap-wide">';
-  h+='<div class="farm-head"><button class="btn-back" onclick="irPara(\'fazenda\')">← '+esc(f.nome)+'</button>'+
-     '<div class="farm-head-mid"><h1>Estoque de peças</h1><p>Entra pela nota · sai na máquina</p></div></div>';
+  h+='<div class="farm-head"><button class="btn-back" onclick="'+(App.atalho==='estoque'?"irPara('fazendas')":"irPara('fazenda')")+'">← '+esc(App.atalho==='estoque'?'Fazendas':f.nome)+'</button>'+
+     '<div class="farm-head-mid"><h1>Estoque de peças'+(App.atalho==='estoque'?' · '+esc(f.nome):'')+'</h1><p>Entra pela nota · sai na máquina</p></div></div>';
   h+='<div class="kpis kpis-4">'+
      kpi("Peças no catálogo", pecasDe(f.id).length, "")+
      kpi("Valor em estoque", moeda(valorTot), "")+
@@ -11129,6 +11134,7 @@ function migrarTudoTonelada(){
   }catch(e){}
 })();
 
+(function(){ try{ var _qa=new URLSearchParams(location.search); if(_qa.get('ir')==='estoque'){ App.atalho='estoque'; App.tela='fazendas'; } }catch(e){} })();
 render();
 if(SUPABASE.ligado() && Auth.logado()) Sync.rodar();
 setInterval(()=>{ if(navigator.onLine && Auth.logado()) Sync.rodar(); }, 60000);
