@@ -7781,7 +7781,7 @@ function _abaSaldo(f,S){
 function _abaEntradas(f){
   const l=pecasNFDe(f.id).slice().sort((a,b)=>(b.data||"").localeCompare(a.data||""));
   let h='<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap"><button class="btn-primary" onclick="modalEntrada()">+ Entrada rápida</button>'+
-        '<button class="btn-primary" onclick="abrirNotaFotoPecas()">📷 Nota (foto)</button>'+
+        '<button class="btn-primary" onclick="abrirNotaFotoPecas()">📷 Nota (foto/PDF)</button>'+
         '<button class="btn-primary" onclick="modalImportarNFPecas()">📄 Nota (XML)</button></div>';
   if(!l.length) return h+'<div class="empty"><strong>Nenhuma nota</strong>Lance a entrada manual ou importe o XML da NF-e.</div>';
   h+='<table class="tbl"><thead><tr><th>Data</th><th>Fornecedor / Nº</th><th class="num">Itens</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead><tbody>';
@@ -8018,8 +8018,18 @@ function lancarNFPecas(){
 }
 
 
-/* ---------- Nota por FOTO (multi-item + OCR no cabeçalho) ---------- */
+/* ---------- Nota por FOTO/PDF (multi-item + OCR no cabeçalho) ---------- */
 let _notaFotoSel=null;
+function _ehPdf(p){ return /\.pdf$/i.test(p||""); }
+async function abrirDoc(path){
+  try{
+    let b=await pegarArquivo(path);
+    if(!b && navigator.onLine){ try{ b=await stBaixar(path); }catch(e){} }
+    if(b){ window.open(URL.createObjectURL(b),"_blank"); return; }
+    if(navigator.onLine) window.open(await stUrlAssinada(path,3600),"_blank");
+    else toast("Sem internet para abrir o arquivo");
+  }catch(e){ toast("Não consegui abrir o arquivo"); }
+}
 function _optsPecaNotaP(f, sel){
   const cat=pecasDe(f.id).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
   return '<option value="">— peça —</option>'+cat.map(p=>'<option value="'+p.id+'"'+(sel===p.id?' selected':'')+'>'+esc(p.nome)+'</option>').join("")+'<option value="__nova">+ nova peça…</option>';
@@ -8034,10 +8044,10 @@ function abrirNotaFotoPecas(id){
    '<h2>'+(id?'Nota de peças':'Nova nota de peças')+'</h2>'+
    '<p class="sub">Anexe a foto da nota, leia o cabeçalho e adicione as peças. Ao validar, entram no estoque.</p>'+
    '<div class="frm">'+
-     '<label class="lbl">Foto da nota</label>'+
-     (foto?'<div id="nfp-prev" class="foto-slot" style="max-width:160px"></div>':'')+
-     '<label class="drop" id="nfp-lbl" style="cursor:pointer">📷 <span id="nfp-lbltxt">'+(foto?'trocar foto':'escolher / tirar foto')+'</span><input id="nfp-file" type="file" accept="image/*" style="display:none" onchange="escolherFotoNotaP(this)"></label>'+
-     (id&&foto?'<button class="btn-primary" style="margin:4px 0" onclick="lerNotaFotoOCR(\''+id+'\')">⚡ Ler foto (preencher cabeçalho)</button>':(id?'':'<p class="dica">Dica: salve o rascunho com a foto e reabra para ler o cabeçalho automaticamente.</p>'))+
+     '<label class="lbl">Foto ou PDF da nota</label>'+
+     (foto?(_ehPdf(foto.path)?'<a class="btn-cancel" style="display:inline-flex;margin-bottom:6px" href="#" onclick="abrirDoc(\''+foto.path+'\');return false">📄 Abrir PDF anexado</a>':'<div id="nfp-prev" class="foto-slot" style="max-width:160px"></div>'):'')+
+     '<label class="drop" id="nfp-lbl" style="cursor:pointer">📎 <span id="nfp-lbltxt">'+(foto?'trocar arquivo':'escolher foto ou PDF')+'</span><input id="nfp-file" type="file" accept="image/*,application/pdf,.pdf" style="display:none" onchange="escolherFotoNotaP(this)"></label>'+
+     (id&&foto&&!_ehPdf(foto.path)?'<button class="btn-primary" style="margin:4px 0" onclick="lerNotaFotoOCR(\''+id+'\')">⚡ Ler foto (preencher cabeçalho)</button>':(id&&foto&&_ehPdf(foto.path)?'<p class="dica">PDF anexado. A leitura automática (OCR) funciona em foto; no PDF, digite o cabeçalho ou use o XML quando tiver.</p>':(id?'':'<p class="dica">Dica: salve o rascunho com o arquivo e reabra para ler o cabeçalho (foto) automaticamente.</p>')))+
      '<div class="g2"><div><label>Fornecedor</label><input id="nfp-forn" value="'+esc(n?n.fornecedor:"")+'"></div>'+
        '<div><label>CNPJ</label><input id="nfp-cnpj" value="'+esc(n?n.cnpj:"")+'"></div></div>'+
      '<div class="g2"><div><label>Nº da nota</label><input id="nfp-num" value="'+esc(n?n.numero:"")+'"></div>'+
@@ -8048,7 +8058,7 @@ function abrirNotaFotoPecas(id){
    '<div class="modal-acts"><button class="btn-cancel" onclick="fecharModal()">Cancelar</button>'+
      '<button class="btn-primary" onclick="gravarNotaFotoPecas(\''+(id||"")+'\',false)">Salvar rascunho</button>'+
      '<button class="btn-save" onclick="gravarNotaFotoPecas(\''+(id||"")+'\',true)">Validar → estoque</button></div></div></div>';
-  if(foto) pintarArquivo(foto.path,"nfp-prev");
+  if(foto && !_ehPdf(foto.path)) pintarArquivo(foto.path,"nfp-prev");
   const its=(n&&n.itens&&n.itens.length)?n.itens:[{}];
   its.forEach(it=>_addItemNotaP(it.peca_id,it.qtd,it.vUnit));
 }
@@ -8074,7 +8084,7 @@ function escolherFotoNotaP(input){
   const a=input.files&&input.files[0]; if(!a) return;
   if(a.size>20*1024*1024){ toast("Foto acima de 20 MB"); return; }
   _notaFotoSel=a;
-  const t=document.getElementById("nfp-lbltxt"); if(t) t.textContent="foto selecionada ✓ (salve para subir)";
+  const t=document.getElementById("nfp-lbltxt"); if(t) t.textContent=(/\.pdf$/i.test(a.name)?"PDF":"foto")+" selecionado ✓ (salve para subir)";
 }
 function _coletaItensNotaP(){
   const its=[];
