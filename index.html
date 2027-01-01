@@ -3224,7 +3224,7 @@ function modulosLiberados(fid){        // null => todos
 function modulosDaFazenda(fid){
   const f = fazendas().find(x=>x.id===fid);
   if(!f) return null;
-  if(_normNome(f.nome||"").indexOf("bento")>=0) return ["rh","financeiro"]; // São Bento
+  if(_normNome(f.nome||"").indexOf("bento")>=0) return ["rh","financeiro","pecas"]; // São Bento
   return null;
 }
 function podeModulo(fid, mid){
@@ -7915,7 +7915,61 @@ function salvarBaixaForm(){
 function apagarBaixaUI(id){ if(!confirm("Apagar esta baixa?")) return; const f=acharFazenda(App.fazendaId); apagarBaixa(f.id,id); render(); Sync.rodar(); }
 function apagarNFPecasUI(id){ if(!confirm("Apagar esta nota/entrada? O que entrou por ela sai do saldo.")) return; const f=acharFazenda(App.fazendaId); apagarPecaNF(f.id,id); render(); Sync.rodar(); }
 function validarNFPecas(id){ const f=acharFazenda(App.fazendaId); const n=pecasNFDe(f.id).find(x=>x.id===id); if(!n) return; salvarPecaNF(f.id,Object.assign({},n,{status:"validada"}),id); render(); Sync.rodar(); toast("Nota validada — itens no estoque"); }
-function modalImportarNFPecas(){ toast("Importação de XML entra na próxima etapa"); }
+let _nfPecas=null;
+function modalImportarNFPecas(){
+  const f=acharFazenda(App.fazendaId); if(!f) return;
+  document.getElementById("modal-root").innerHTML=
+   '<div class="overlay" onclick="if(event.target===this)fecharModal()"><div class="modal modal-lg">'+
+   '<h2>Importar nota de peças (XML)</h2>'+
+   '<p class="sub">Escolha o <b>XML da NF-e</b>. Eu leio os itens, você confere e eles entram no estoque da fazenda <b>'+esc(f.nome)+'</b>.</p>'+
+   '<div class="frm"><div><label for="nfp-file">Arquivo XML da NF-e</label>'+
+     '<input id="nfp-file" type="file" accept=".xml,text/xml,application/xml" onchange="lerXMLPecas(this)"></div>'+
+     '<p class="dica">Só o XML é lido automaticamente. Foto/PDF (por OCR) fica para a próxima etapa.</p></div>'+
+   '<div class="modal-acts"><button class="btn-cancel" onclick="fecharModal()">Cancelar</button></div></div></div>';
+}
+async function lerXMLPecas(input){
+  const a=input.files&&input.files[0]; if(!a) return;
+  try{
+    const txt=await a.text(); const d=parseNFeXML(txt);
+    if(!d.itens.length){ toast("Nenhum item encontrado na nota"); return; }
+    const f=acharFazenda(App.fazendaId);
+    if(d.chave && pecasNFDe(f.id).some(n=>n.chave && n.chave===d.chave)){ toast("Essa nota já foi importada"); return; }
+    _nfPecas=d; telaConferirNFPecas();
+  }catch(e){ toast("Não consegui ler esse XML — confira se é a NF-e"); }
+}
+function telaConferirNFPecas(){
+  const f=acharFazenda(App.fazendaId); const d=_nfPecas; if(!d) return;
+  const cat=pecasDe(f.id).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
+  const core=s=>typeof _coreProd==="function"?_coreProd(s):_norm(s||"");
+  const linhas=d.itens.map((it,i)=>{
+    const alvo=core(it.nome);
+    const match=cat.find(p=>core(p.nome)===alvo);
+    const opts='<option value="__nova"'+(match?'':' selected')+'>+ nova peça</option>'+
+      cat.map(p=>'<option value="'+p.id+'"'+(match&&match.id===p.id?' selected':'')+'>'+esc(p.nome)+'</option>').join("");
+    return '<tr><td>'+esc(it.nome)+'<div class="mono" style="font-size:11px;color:var(--muted)">'+nf(it.qtd,it.qtd%1?2:0)+' '+esc(it.unidade||'')+' · '+moeda(it.vUnit)+'/un</div></td>'+
+      '<td><select id="cf-'+i+'">'+opts+'</select></td></tr>';
+  }).join("");
+  document.getElementById("modal-root").innerHTML=
+   '<div class="overlay"><div class="modal modal-lg">'+
+   '<h2>Conferir nota — '+esc(d.emit||'fornecedor')+'</h2>'+
+   '<p class="sub">NF '+esc(d.nf||'—')+' · '+esc(d.data||'')+' · total '+moeda(d.total)+'. Para cada item, escolha a peça do catálogo ou deixe <b>+ nova peça</b>.</p>'+
+   '<div style="max-height:48vh;overflow:auto;margin:6px 0"><table class="tbl"><thead><tr><th>Item da nota</th><th>Peça no estoque</th></tr></thead><tbody>'+linhas+'</tbody></table></div>'+
+   '<div class="modal-acts"><button class="btn-cancel" onclick="_nfPecas=null;fecharModal()">Cancelar</button>'+
+     '<button class="btn-primary" onclick="lancarNFPecas()">Lançar '+d.itens.length+' item(ns)</button></div></div></div>';
+}
+function lancarNFPecas(){
+  const f=acharFazenda(App.fazendaId); const d=_nfPecas; if(!d) return;
+  const itens=[];
+  d.itens.forEach((it,i)=>{
+    const sel=document.getElementById("cf-"+i); if(!sel) return;
+    let pid=sel.value;
+    if(pid==="__nova"){ const np=salvarPeca(f.id,{nome:it.nome, unidade:it.unidade}); pid=np.id; }
+    itens.push({peca_id:pid, qtd:Number(it.qtd)||0, vUnit:Number(it.vUnit)||0});
+  });
+  salvarPecaNF(f.id,{ numero:d.nf, fornecedor:d.emit, data:d.data, valor:d.total, chave:d.chave,
+    origem:"xml", status:"validada", itens });
+  _nfPecas=null; fecharModal(); render(); Sync.rodar(); toast("Nota lançada — "+itens.length+" item(ns) no estoque");
+}
 
 
 function telaDocumentos(){
