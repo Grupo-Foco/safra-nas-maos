@@ -3147,6 +3147,9 @@ const PERFIS = {
   maquina:       { nome:"Operador de máquina", papel:"operador",
                    modulos:["maquinario"],
                    desc:"Só abastecimento das máquinas (sem cadastrar/editar)" },
+  almoxarife:    { nome:"Almoxarife",    papel:"operador",
+                   modulos:["pecas"],
+                   desc:"Só o estoque de peças (entrada pela nota, baixa na máquina, relatório)" },
   leitura:       { nome:"Só leitura",    papel:"leitura",  modulos:null,
                    desc:"Vê tudo, não edita" }
 };
@@ -3655,7 +3658,7 @@ function modalConvidarPessoa(email){
       '<div><label for="ac-nome">Nome (opcional, para convite por CPF)</label><input id="ac-nome" placeholder="Nome da pessoa"></div>'+
       '<div><label for="ac-perfil">Perfil</label><select id="ac-perfil" onchange="_acPerfilMudou()">'+opcoesPerfil(perfilAtual)+'</select></div>'+
     '</div>'+
-    '<label class="lbl" style="margin-top:12px">Fazendas</label>'+
+    '<label class="lbl" style="margin-top:12px">Fazendas · <button type="button" class="lnk" onclick="_acTodasFaz(true)">marcar todas</button> · <button type="button" class="lnk" onclick="_acTodasFaz(false)">limpar</button></label>'+
     '<div class="acc-grid">'+geridas.map(f=>'<label class="acc-chk"><input type="checkbox" data-fid="'+esc(f.id)+'"'+(jaTem.has(f.id)?" checked":"")+'> '+esc(f.nome)+'</label>').join("")+'</div>'+
     '<label class="lbl" style="margin-top:12px">Módulos que aparecem</label>'+
     '<div class="acc-grid" id="ac-mods">'+todosModulos().map(m=>{ const on=!modBase||!modBase.length||modBase.indexOf(m.id)>=0; return '<label class="acc-chk"><input type="checkbox" data-mid="'+m.id+'"'+(on?" checked":"")+'> '+esc(m.nome)+'</label>'; }).join("")+'</div>'+
@@ -3674,6 +3677,7 @@ function _acPerfilMudou(){
   if(nota) nota.textContent = tudo? "Administrador vê todos os módulos e gerencia a equipe." :
     (p&&p.papel==="leitura"? "Só leitura: vê os módulos marcados, sem editar." : "");
 }
+async function _acTodasFaz(on){ document.querySelectorAll("[data-fid]").forEach(i=>i.checked=!!on); }
 async function salvarAcessoPessoa(){
   const raw=(document.getElementById("ac-email").value||"").trim();
   const mSint=raw.toLowerCase().match(/^(\d{11})@operador\.foco$/);
