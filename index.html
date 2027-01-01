@@ -4059,10 +4059,10 @@ function podeCriarFazenda(){ return souGestorDeAlguma(); }
 function telaFazendas(){
   const l = fazendas();
   let h='<div class="wrap">';
-  if(SUPABASE.ligado() && Auth.logado() && souGestorDeAlguma())
+  if(SUPABASE.ligado() && Auth.logado() && souGestorDeAlguma() && App.atalho!=='estoque')
     h+='<button class="btn-back" style="width:100%;margin-top:10px;justify-content:center" onclick="modalAcessos()">Acessos da equipe</button>';
 
-  if(l.length>1)
+  if(l.length>1 && App.atalho!=='estoque')
     h+='<button class="panorama" onclick="irPara(\'panorama\')">'+ICON.panorama+
        '<span><b>Panorama geral</b>A situação técnica de todas as fazendas numa tela só: culturas, chuva, colheita e pendências.</span></button>';
 
