@@ -1098,7 +1098,7 @@ const SUPABASE = {
 /* Blocos de estado que sobem para a nuvem */
 const BLOCOS = ["talhoes","cargas","armazens","caminhoes","silocap","bases","chuva",
                 "lavoura","produtos","aplicacoes","entradas","docs","mapa","visitas","contratos","hist","pedidos","maquinas","abastec","diesel","remanescente","pontoschuva",
-                "funcionarios","rhferias","rhretiradas","consultor","compras","remocoes"];
+                "funcionarios","rhferias","rhretiradas","consultor","compras","pecas","pecasnf","pecasbaixa","remocoes"];
 
 /* fetch com tempo-limite: se o servidor não responde, vira erro claro em vez de
    travar pra sempre (ex.: login preso em "Aguarde…"). */
@@ -3104,7 +3104,9 @@ const MODULOS = [
       resumo:f=>"Gastos da fazenda, por categoria · leitura do financeiro" },
     { id:"diesel",     ic:"diesel",     nome:"Diesel e manutenção", desc:"Gastos do financeiro · diesel, peças e serviços", pronto:true },
     { id:"maquinario", ic:"diesel",     nome:"Maquinário", desc:"Máquinas, horímetro e abastecimento", pronto:true,
-      resumo:f=>{const n=maquinasDe(f.id).length; return n? n+" máquina(s)" : "Cadastre as máquinas";} }
+      resumo:f=>{const n=maquinasDe(f.id).length; return n? n+" máquina(s)" : "Cadastre as máquinas";} },
+    { id:"pecas", ic:"estoque", nome:"Estoque de peças", desc:"Peças por fazenda · entra pela nota, baixa na máquina", pronto:true,
+      resumo:f=>{const n=pecasDe(f.id).length; return n? n+" peça(s) · "+moeda(saldoPecas(f.id).reduce((s,x)=>s+x.valorSaldo,0)) : "Cadastre as peças";} }
   ]},
   { grupo:"Acompanhamento", itens:[
     { id:"visitas",    ic:"visitas",    nome:"Visitas técnicas", desc:"Diário de bordo da cultura: estágio, clima e recomendações", pronto:true,
@@ -4002,7 +4004,7 @@ function render(){
   if(App.tela==="fazendas")      h += telaFazendas();
   else if(App.tela==="fazenda")  h += telaFazenda();
   else if(App.tela==="modulo" && !podeModulo(App.fazendaId, App.moduloId)){ App.tela="fazenda"; h += telaFazenda(); }
-  else if(App.tela==="modulo")   h += (App.moduloId==="talhoes" ? telaTalhoes() : App.moduloId==="colheita" ? telaColheita() : App.moduloId==="chuva" ? telaChuva() : App.moduloId==="operacoes" ? telaOperacoes() : App.moduloId==="lavoura" ? telaLavoura() : App.moduloId==="estoque" ? telaEstoque() : App.moduloId==="ndvi" ? telaMapa() : App.moduloId==="tempo" ? telaTempo() : App.moduloId==="cotacoes" ? telaCotacoes() : App.moduloId==="documentos" ? telaDocumentos() : App.moduloId==="visitas" ? telaVisitas() : App.moduloId==="rh" ? telaRH() : App.moduloId==="contratos" ? telaContratos() : App.moduloId==="compras" ? telaCompras() : App.moduloId==="safras" ? telaHistorico() : App.moduloId==="diesel" ? telaDiesel() : App.moduloId==="maquinario" ? telaMaquinario() : App.moduloId==="financeiro" ? telaFinanceiro() : telaModulo());
+  else if(App.tela==="modulo")   h += (App.moduloId==="talhoes" ? telaTalhoes() : App.moduloId==="colheita" ? telaColheita() : App.moduloId==="chuva" ? telaChuva() : App.moduloId==="operacoes" ? telaOperacoes() : App.moduloId==="lavoura" ? telaLavoura() : App.moduloId==="estoque" ? telaEstoque() : App.moduloId==="ndvi" ? telaMapa() : App.moduloId==="tempo" ? telaTempo() : App.moduloId==="cotacoes" ? telaCotacoes() : App.moduloId==="documentos" ? telaDocumentos() : App.moduloId==="visitas" ? telaVisitas() : App.moduloId==="rh" ? telaRH() : App.moduloId==="contratos" ? telaContratos() : App.moduloId==="compras" ? telaCompras() : App.moduloId==="safras" ? telaHistorico() : App.moduloId==="diesel" ? telaDiesel() : App.moduloId==="pecas" ? telaPecas() : App.moduloId==="maquinario" ? telaMaquinario() : App.moduloId==="financeiro" ? telaFinanceiro() : telaModulo());
   else if(App.tela==="panorama") h += telaPanorama();
   document.getElementById("root").innerHTML = h;
   Sync.render();
@@ -7637,6 +7639,279 @@ async function lerCompraOCR(id){
     toast("Foto lida — confira os campos e salve");
   }catch(e){ toast("Falha na leitura: "+(e&&e.message||e)); }
 }
+
+/* ========================= ESTOQUE DE PEÇAS (Estoque Foco) =========================
+   Blocos por fazenda (sync offline + lápide): pecas (catálogo), pecasnf (notas/entradas),
+   pecasbaixa (baixas por máquina). Saldo e custo médio DERIVADOS dos movimentos. */
+const CATEGORIAS_PECA = ["Filtro","Óleo/Lubrificante","Correia","Rolamento","Pneu","Elétrica","Hidráulica","Motor","Implemento","Ferramenta","Parafusaria","Mangueira","Outros"];
+function kPecas(f){ return "faz_"+f+"_pecas"; }
+function pecasDe(f){ return _semRemovidos(f,"pecas", Store.get(kPecas(f),[])); }
+function kPecasNF(f){ return "faz_"+f+"_pecasnf"; }
+function pecasNFDe(f){ return _semRemovidos(f,"pecasnf", Store.get(kPecasNF(f),[])); }
+function kPecasBaixa(f){ return "faz_"+f+"_pecasbaixa"; }
+function pecasBaixaDe(f){ return _semRemovidos(f,"pecasbaixa", Store.get(kPecasBaixa(f),[])); }
+function _rid(p){ return p+Date.now().toString(36)+Math.random().toString(36).slice(2,4); }
+function _pecaQuem(){ return typeof _quemLanca==="function"?_quemLanca():""; }
+function _hojeP(){ return new Date().toISOString().slice(0,10); }
+
+function salvarPeca(f,p,id){
+  const l=pecasDe(f);
+  const dados={ nome:(p.nome||"").trim(), codigo:(p.codigo||"").trim(), categoria:p.categoria||"",
+    unidade:(p.unidade||"un").trim(), minimo:Number(p.minimo)||0 };
+  if(id){ const i=l.findIndex(x=>x.id===id); if(i<0) return null; l[i]=Object.assign({},l[i],dados); Store.set(kPecas(f),l); return l[i]; }
+  const novo=Object.assign({id:_rid("pc_"), fazenda_id:f, criado_em:new Date().toISOString()}, dados);
+  l.push(novo); Store.set(kPecas(f),l); return novo;
+}
+function apagarPeca(f,id){ _marcarRemovido(f,"pecas",[id]); Store.set(kPecas(f), pecasDe(f).filter(x=>x.id!==id)); }
+
+function salvarPecaNF(f,n,id){
+  const l=pecasNFDe(f);
+  const dados={ numero:(n.numero||"").trim(), fornecedor:(n.fornecedor||"").trim(), cnpj:(n.cnpj||"").trim(),
+    data:n.data||_hojeP(), valor:Number(n.valor)||0, chave:(n.chave||"").trim(),
+    itens:Array.isArray(n.itens)?n.itens:[], fotos:Array.isArray(n.fotos)?n.fotos:[],
+    status:n.status||"pendente", origem:n.origem||"manual", ocr:n.ocr||null, por:n.por||_pecaQuem() };
+  if(id){ const i=l.findIndex(x=>x.id===id); if(i<0) return null; l[i]=Object.assign({},l[i],dados); Store.set(kPecasNF(f),l); return l[i]; }
+  const novo=Object.assign({id:_rid("nf_"), fazenda_id:f, criado_em:new Date().toISOString()}, dados);
+  l.push(novo); Store.set(kPecasNF(f),l); return novo;
+}
+function apagarPecaNF(f,id){
+  const n=pecasNFDe(f).find(x=>x.id===id);
+  if(n&&Array.isArray(n.fotos)) n.fotos.forEach(ft=>{ if(ft&&ft.path){ try{removerArquivo(ft.path);stApagar(ft.path);}catch(e){} } });
+  _marcarRemovido(f,"pecasnf",[id]); Store.set(kPecasNF(f), pecasNFDe(f).filter(x=>x.id!==id));
+}
+
+function salvarBaixa(f,b,id){
+  const l=pecasBaixaDe(f);
+  const dados={ peca_id:b.peca_id, qtd:Number(b.qtd)||0, maquina:(b.maquina||"").trim(), maquina_id:b.maquina_id||"",
+    data:b.data||_hojeP(), obs:(b.obs||"").trim(), valor:Number(b.valor)||0, por:b.por||_pecaQuem() };
+  if(id){ const i=l.findIndex(x=>x.id===id); if(i<0) return null; l[i]=Object.assign({},l[i],dados); Store.set(kPecasBaixa(f),l); return l[i]; }
+  const novo=Object.assign({id:_rid("bx_"), fazenda_id:f, criado_em:new Date().toISOString()}, dados);
+  l.push(novo); Store.set(kPecasBaixa(f),l); return novo;
+}
+function apagarBaixa(f,id){ _marcarRemovido(f,"pecasbaixa",[id]); Store.set(kPecasBaixa(f), pecasBaixaDe(f).filter(x=>x.id!==id)); }
+
+/* Saldo + custo médio por peça: entradas de notas VALIDADAS − baixas */
+function saldoPecas(f){
+  const cat=pecasDe(f), notas=pecasNFDe(f).filter(n=>n.status==="validada"), baixas=pecasBaixaDe(f);
+  const m={}; cat.forEach(p=>{ m[p.id]={peca:p,entrou:0,gasto:0,saiu:0}; });
+  notas.forEach(n=>(n.itens||[]).forEach(it=>{ const r=m[it.peca_id]; if(!r) return; const q=Number(it.qtd)||0,v=Number(it.vUnit)||0; r.entrou+=q; r.gasto+=q*v; }));
+  baixas.forEach(b=>{ const r=m[b.peca_id]; if(!r) return; r.saiu+=Number(b.qtd)||0; });
+  return Object.values(m).map(r=>{ const medio=r.entrou>0?r.gasto/r.entrou:0, saldo=r.entrou-r.saiu;
+    return {peca:r.peca,entrou:r.entrou,saiu:r.saiu,saldo,medio,valorSaldo:saldo>0?saldo*medio:0}; });
+}
+function custoMedioPeca(f,pid){ const s=saldoPecas(f).find(x=>x.peca.id===pid); return s?s.medio:0; }
+function nomePeca(f,pid){ const p=pecasDe(f).find(x=>x.id===pid); return p?p.nome:"(peça removida)"; }
+
+/* ---------- Relatório por máquina (current fazenda) ---------- */
+function relatorioMaquina(f){
+  const baixas=pecasBaixaDe(f); const m={};
+  baixas.forEach(b=>{ const k=b.maquina||b.maquina_id||"(sem máquina)";
+    if(!m[k]) m[k]={maquina:k, itens:{}, qtd:0, valor:0};
+    m[k].qtd+=Number(b.qtd)||0; m[k].valor+=Number(b.valor)||0;
+    const pn=nomePeca(f,b.peca_id); m[k].itens[pn]=(m[k].itens[pn]||0)+(Number(b.qtd)||0); });
+  return Object.values(m).sort((a,b)=>b.valor-a.valor);
+}
+
+/* ========================= UI ========================= */
+let _pecaAba="saldo", _pecaBuscaGlobal="";
+
+function telaPecas(){
+  const f=acharFazenda(App.fazendaId);
+  if(!f){ App.tela="fazendas"; return telaFazendas(); }
+  const S=saldoPecas(f.id);
+  const valorTot=S.reduce((s,x)=>s+x.valorSaldo,0);
+  const abaixo=S.filter(x=>x.peca.minimo>0 && x.saldo<=x.peca.minimo).length;
+  const T=(k,n)=>'<button onclick="_pecaAba=\''+k+'\';render()" style="padding:9px 15px;border-radius:9px;border:1px solid var(--linha,#ddd);background:'+(_pecaAba===k?'var(--green,#2d5c3f)':'transparent')+';color:'+(_pecaAba===k?'#fff':'var(--tinta,#333)')+';font-weight:600;font-size:13px;cursor:pointer">'+n+'</button>';
+  let h='<div class="wrap wrap-wide">';
+  h+='<div class="farm-head"><button class="btn-back" onclick="irPara(\'fazenda\')">← '+esc(f.nome)+'</button>'+
+     '<div class="farm-head-mid"><h1>Estoque de peças</h1><p>Entra pela nota · sai na máquina</p></div></div>';
+  h+='<div class="kpis kpis-4">'+
+     kpi("Peças no catálogo", pecasDe(f.id).length, "")+
+     kpi("Valor em estoque", moeda(valorTot), "")+
+     kpi("Abaixo do mínimo", abaixo, abaixo?"repor":"tudo ok")+
+     kpi("Notas lançadas", pecasNFDe(f.id).length, "")+'</div>';
+  h+='<div class="frm" style="margin:10px 0"><label for="pc-busca-global">🔎 Buscar peça em TODAS as fazendas</label>'+
+     '<input id="pc-busca-global" placeholder="nome ou código da peça…" value="'+esc(_pecaBuscaGlobal)+'" oninput="_pecaBuscaGlobal=this.value;_pintarBuscaGlobal()"></div>';
+  h+='<div id="pc-busca-res"></div>';
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">'+T("saldo","Saldo")+T("entradas","Entradas (notas)")+T("baixas","Baixas")+T("maquina","📊 Por máquina")+'</div>';
+  if(_pecaAba==="saldo") h+=_abaSaldo(f,S);
+  else if(_pecaAba==="entradas") h+=_abaEntradas(f);
+  else if(_pecaAba==="baixas") h+=_abaBaixas(f);
+  else h+=_abaMaquina(f);
+  h+='</div>';
+  setTimeout(_pintarBuscaGlobal,20);
+  return h;
+}
+
+function _abaSaldo(f,S){
+  let h='<div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn-primary" onclick="modalPeca()">+ Peça</button>'+
+        '<button class="btn-primary" onclick="modalEntrada()">+ Entrada</button></div>';
+  if(!S.length) return h+'<div class="empty"><strong>Nenhuma peça ainda</strong>Cadastre uma peça e lance a entrada pela nota.</div>';
+  const low=x=>x.peca.minimo>0&&x.saldo<=x.peca.minimo;
+  h+='<table class="tbl"><thead><tr><th>Peça</th><th>Cód.</th><th class="num">Saldo</th><th class="num hide-sm">Custo méd.</th><th class="num">Valor</th><th></th></tr></thead><tbody>';
+  S.sort((a,b)=>a.peca.nome.localeCompare(b.peca.nome)).forEach(x=>{
+    h+='<tr'+(low(x)?' style="background:rgba(200,60,40,.06)"':'')+'>'+
+       '<td>'+esc(x.peca.nome)+(x.peca.categoria?' <span class="badge">'+esc(x.peca.categoria)+'</span>':'')+'</td>'+
+       '<td class="mono hide-sm">'+esc(x.peca.codigo||"—")+'</td>'+
+       '<td class="num"><b>'+nf(x.saldo,x.saldo%1?2:0)+'</b> '+esc(x.peca.unidade||"")+(low(x)?' ⚠️':'')+'</td>'+
+       '<td class="num mono hide-sm">'+(x.medio>0?moeda(x.medio):"—")+'</td>'+
+       '<td class="num mono">'+(x.valorSaldo>0?moeda(x.valorSaldo):"—")+'</td>'+
+       '<td class="num"><button class="lnk" onclick="modalBaixa(\''+x.peca.id+'\')">dar baixa</button> · <button class="lnk" onclick="modalPeca(\''+x.peca.id+'\')">editar</button></td></tr>';
+  });
+  return h+'</tbody></table>';
+}
+
+function _abaEntradas(f){
+  const l=pecasNFDe(f.id).slice().sort((a,b)=>(b.data||"").localeCompare(a.data||""));
+  let h='<div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn-primary" onclick="modalEntrada()">+ Entrada manual</button>'+
+        '<button class="btn-primary" onclick="modalImportarNFPecas()">📄 Nota (XML)</button></div>';
+  if(!l.length) return h+'<div class="empty"><strong>Nenhuma nota</strong>Lance a entrada manual ou importe o XML da NF-e.</div>';
+  h+='<table class="tbl"><thead><tr><th>Data</th><th>Fornecedor / Nº</th><th class="num">Itens</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead><tbody>';
+  l.forEach(n=>{ const st=n.status==="validada"?'<span class="badge" style="background:#cfe8d4">validada</span>':n.status==="lida"?'<span class="badge" style="background:#fdf0c8">lida</span>':'<span class="badge" style="background:#f3d6d0">pendente</span>';
+    h+='<tr><td class="mono">'+esc(n.data||"—")+'</td><td>'+esc(n.fornecedor||"—")+(n.numero?' <span class="mono hide-sm">#'+esc(n.numero)+'</span>':'')+'</td>'+
+       '<td class="num">'+(n.itens||[]).length+'</td><td class="num mono">'+moeda(n.valor)+'</td><td>'+st+'</td>'+
+       '<td class="num">'+(n.status!=="validada"?'<button class="lnk" onclick="validarNFPecas(\''+n.id+'\')">validar</button> · ':'')+'<button class="lnk" onclick="apagarNFPecasUI(\''+n.id+'\')">apagar</button></td></tr>'; });
+  return h+'</tbody></table>';
+}
+
+function _abaBaixas(f){
+  const l=pecasBaixaDe(f.id).slice().sort((a,b)=>(b.data||"").localeCompare(a.data||""));
+  let h='<div style="margin-bottom:10px"><button class="btn-primary" onclick="modalBaixa()">+ Baixa</button></div>';
+  if(!l.length) return h+'<div class="empty"><strong>Nenhuma baixa</strong>Ao usar uma peça, dê baixa e indique a máquina.</div>';
+  h+='<table class="tbl"><thead><tr><th>Data</th><th>Peça</th><th class="num">Qtd</th><th>Máquina</th><th class="num">Valor</th><th></th></tr></thead><tbody>';
+  l.forEach(b=>{ h+='<tr><td class="mono">'+esc(b.data||"—")+'</td><td>'+esc(nomePeca(f.id,b.peca_id))+'</td>'+
+     '<td class="num">'+nf(b.qtd,b.qtd%1?2:0)+'</td><td>'+esc(b.maquina||"—")+'</td><td class="num mono">'+moeda(b.valor)+'</td>'+
+     '<td class="num"><button class="lnk" onclick="apagarBaixaUI(\''+b.id+'\')">apagar</button></td></tr>'; });
+  return h+'</tbody></table>';
+}
+
+function _abaMaquina(f){
+  const R=relatorioMaquina(f.id);
+  if(!R.length) return '<div class="empty"><strong>Sem baixas ainda</strong>O relatório por máquina aparece quando você lançar baixas.</div>';
+  let h='<p class="sub">Quanto cada máquina consumiu em peças (pelo custo médio na hora da baixa).</p>';
+  h+='<table class="tbl"><thead><tr><th>Máquina</th><th class="num">Peças (qtd)</th><th class="num">Valor total</th><th>Principais peças</th></tr></thead><tbody>';
+  R.forEach(r=>{ const top=Object.entries(r.itens).sort((a,b)=>b[1]-a[1]).slice(0,4).map(e=>esc(e[0])+" ("+nf(e[1],e[1]%1?1:0)+")").join(", ");
+    h+='<tr><td><b>'+esc(r.maquina)+'</b></td><td class="num">'+nf(r.qtd,r.qtd%1?2:0)+'</td><td class="num mono"><b>'+moeda(r.valor)+'</b></td><td class="hide-sm">'+top+'</td></tr>'; });
+  const tot=R.reduce((s,r)=>s+r.valor,0);
+  h+='</tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="num mono"><b>'+moeda(tot)+'</b></td><td></td></tr></tfoot></table>';
+  return h;
+}
+
+/* ---------- Busca global (todas as fazendas) ---------- */
+function _pintarBuscaGlobal(){
+  const box=document.getElementById("pc-busca-res"); if(!box) return;
+  const q=_norm(_pecaBuscaGlobal||""); if(q.length<2){ box.innerHTML=""; return; }
+  let linhas=[];
+  fazendas().forEach(fz=>{ saldoPecas(fz.id).forEach(x=>{
+    if(_norm(x.peca.nome).includes(q) || _norm(x.peca.codigo||"").includes(q))
+      linhas.push({faz:fz.nome, nome:x.peca.nome, cod:x.peca.codigo, saldo:x.saldo, un:x.peca.unidade, valor:x.valorSaldo}); }); });
+  if(!linhas.length){ box.innerHTML='<div class="empty" style="margin:6px 0">Nada encontrado em nenhuma fazenda.</div>'; return; }
+  linhas.sort((a,b)=>a.nome.localeCompare(b.nome)||a.faz.localeCompare(b.faz));
+  let h='<div style="border:1px solid var(--linha,#ddd);border-radius:10px;overflow:hidden;margin:4px 0 6px"><table class="tbl" style="margin:0"><thead><tr><th>Peça</th><th>Fazenda</th><th class="num">Saldo</th><th class="num hide-sm">Valor</th></tr></thead><tbody>';
+  linhas.forEach(r=>{ h+='<tr><td>'+esc(r.nome)+(r.cod?' <span class="mono hide-sm">'+esc(r.cod)+'</span>':'')+'</td><td>'+esc(r.faz)+'</td><td class="num"><b>'+nf(r.saldo,r.saldo%1?2:0)+'</b> '+esc(r.un||"")+'</td><td class="num mono hide-sm">'+(r.valor>0?moeda(r.valor):"—")+'</td></tr>'; });
+  box.innerHTML=h+'</tbody></table></div>';
+}
+
+/* ---------- Modais ---------- */
+function modalPeca(id){
+  const f=acharFazenda(App.fazendaId); if(!f) return;
+  const p=id?pecasDe(f.id).find(x=>x.id===id):null;
+  const opts=CATEGORIAS_PECA.map(c=>'<option '+((p&&p.categoria===c)?'selected':'')+'>'+esc(c)+'</option>').join("");
+  document.getElementById("modal-root").innerHTML=
+   '<div class="overlay" onclick="if(event.target===this)fecharModal()"><div class="modal">'+
+   '<h2>'+(id?'Editar peça':'Nova peça')+'</h2>'+
+   '<div class="frm">'+
+     '<div><label>Nome da peça</label><input id="pc-nome" value="'+esc(p?p.nome:"")+'" placeholder="Ex: Filtro de óleo"></div>'+
+     '<div class="g2"><div><label>Código / part number</label><input id="pc-cod" value="'+esc(p?p.codigo:"")+'"></div>'+
+       '<div><label>Categoria</label><select id="pc-cat"><option value="">—</option>'+opts+'</select></div></div>'+
+     '<div class="g2"><div><label>Unidade</label><input id="pc-un" value="'+esc(p?p.unidade:"un")+'" list="pc-uns"><datalist id="pc-uns"><option>un</option><option>L</option><option>kg</option><option>m</option><option>jogo</option><option>par</option></datalist></div>'+
+       '<div><label>Estoque mínimo</label><input id="pc-min" type="number" inputmode="decimal" value="'+(p?p.minimo:"")+'"></div></div>'+
+   '</div>'+
+   '<div class="modal-acts">'+(id?'<button class="btn-cancel" style="margin-right:auto" onclick="apagarPecaUI(\''+id+'\')">Apagar</button>':'')+
+     '<button class="btn-cancel" onclick="fecharModal()">Cancelar</button>'+
+     '<button class="btn-primary" onclick="salvarPecaForm(\''+(id||"")+'\')">Salvar</button></div></div></div>';
+}
+function salvarPecaForm(id){
+  const f=acharFazenda(App.fazendaId); const nome=(document.getElementById("pc-nome").value||"").trim();
+  if(!nome){ toast("Dê um nome à peça"); return; }
+  salvarPeca(f.id, { nome, codigo:document.getElementById("pc-cod").value, categoria:document.getElementById("pc-cat").value,
+    unidade:document.getElementById("pc-un").value, minimo:document.getElementById("pc-min").value }, id||null);
+  fecharModal(); render(); Sync.rodar();
+}
+function apagarPecaUI(id){ if(!confirm("Apagar esta peça? As notas e baixas dela continuam no histórico.")) return; const f=acharFazenda(App.fazendaId); apagarPeca(f.id,id); fecharModal(); render(); Sync.rodar(); }
+
+function modalEntrada(){
+  const f=acharFazenda(App.fazendaId); if(!f) return;
+  const cat=pecasDe(f.id).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
+  const opts=cat.map(p=>'<option value="'+p.id+'">'+esc(p.nome)+(p.codigo?" · "+esc(p.codigo):"")+'</option>').join("");
+  document.getElementById("modal-root").innerHTML=
+   '<div class="overlay" onclick="if(event.target===this)fecharModal()"><div class="modal">'+
+   '<h2>Entrada de peça (manual)</h2><p class="sub">Entra direto no estoque pelo custo informado.</p>'+
+   '<div class="frm">'+
+     '<div><label>Peça</label><select id="en-peca"><option value="">— escolher —</option>'+opts+'<option value="__nova">+ nova peça…</option></select></div>'+
+     '<div id="en-nova-wrap" style="display:none"><label>Nome da nova peça</label><input id="en-nova" placeholder="Ex: Correia V"></div>'+
+     '<div class="g2"><div><label>Quantidade</label><input id="en-qtd" type="number" inputmode="decimal"></div>'+
+       '<div><label>Valor unitário (R$)</label><input id="en-vu" type="number" inputmode="decimal"></div></div>'+
+     '<div class="g2"><div><label>Fornecedor (opcional)</label><input id="en-forn"></div>'+
+       '<div><label>Nº nota (opcional)</label><input id="en-num"></div></div>'+
+     '<div><label>Data</label><input id="en-data" type="date" value="'+_hojeP()+'"></div>'+
+   '</div>'+
+   '<div class="modal-acts"><button class="btn-cancel" onclick="fecharModal()">Cancelar</button>'+
+     '<button class="btn-primary" onclick="salvarEntradaForm()">Lançar entrada</button></div></div></div>';
+  setTimeout(()=>{ const s=document.getElementById("en-peca"); if(s) s.onchange=()=>{ document.getElementById("en-nova-wrap").style.display = s.value==="__nova"?"":"none"; }; },20);
+}
+function salvarEntradaForm(){
+  const f=acharFazenda(App.fazendaId);
+  let pid=document.getElementById("en-peca").value;
+  if(pid==="__nova"){ const nn=(document.getElementById("en-nova").value||"").trim(); if(!nn){ toast("Nomeie a nova peça"); return; } const np=salvarPeca(f.id,{nome:nn}); pid=np.id; }
+  if(!pid){ toast("Escolha a peça"); return; }
+  const qtd=Number(document.getElementById("en-qtd").value)||0, vu=Number(document.getElementById("en-vu").value)||0;
+  if(qtd<=0){ toast("Informe a quantidade"); return; }
+  salvarPecaNF(f.id,{ numero:document.getElementById("en-num").value, fornecedor:document.getElementById("en-forn").value,
+    data:document.getElementById("en-data").value, valor:qtd*vu, origem:"manual", status:"validada",
+    itens:[{peca_id:pid, qtd, vUnit:vu}] });
+  fecharModal(); render(); Sync.rodar(); toast("Entrada lançada");
+}
+
+function modalBaixa(pid){
+  const f=acharFazenda(App.fazendaId); if(!f) return;
+  const S=saldoPecas(f.id).filter(x=>x.saldo>0).sort((a,b)=>a.peca.nome.localeCompare(b.peca.nome));
+  if(!S.length){ toast("Não há peças com saldo para dar baixa"); return; }
+  const opts=S.map(x=>'<option value="'+x.peca.id+'"'+(pid===x.peca.id?' selected':'')+'>'+esc(x.peca.nome)+' · saldo '+nf(x.saldo,x.saldo%1?2:0)+' '+esc(x.peca.unidade||"")+'</option>').join("");
+  const maqs=maquinasDe(f.id).slice().sort((a,b)=>String(a.nome||"").localeCompare(String(b.nome||""),"pt",{numeric:true}));
+  const maqOpts=maqs.map(m=>'<option value="'+esc(m.nome||m.placa||m.id)+'">'+esc(m.nome||"(sem nome)")+(m.placa?" · "+esc(m.placa):"")+'</option>').join("");
+  document.getElementById("modal-root").innerHTML=
+   '<div class="overlay" onclick="if(event.target===this)fecharModal()"><div class="modal">'+
+   '<h2>Dar baixa (uso de peça)</h2>'+
+   '<div class="frm">'+
+     '<div><label>Peça</label><select id="bx-peca">'+opts+'</select></div>'+
+     '<div class="g2"><div><label>Quantidade usada</label><input id="bx-qtd" type="number" inputmode="decimal"></div>'+
+       '<div><label>Data</label><input id="bx-data" type="date" value="'+_hojeP()+'"></div></div>'+
+     '<div><label>Máquina</label>'+(maqOpts?'<select id="bx-maq"><option value="">— escolher —</option>'+maqOpts+'<option value="__outra">outra (digitar)…</option></select><input id="bx-maq-txt" placeholder="nome da máquina" style="display:none;margin-top:6px">':'<input id="bx-maq-txt" placeholder="nome da máquina"><input type="hidden" id="bx-maq" value="__outra">')+'</div>'+
+     '<div><label>Observação (opcional)</label><input id="bx-obs" placeholder="troca de óleo, revisão…"></div>'+
+   '</div>'+
+   '<div class="modal-acts"><button class="btn-cancel" onclick="fecharModal()">Cancelar</button>'+
+     '<button class="btn-primary" onclick="salvarBaixaForm()">Dar baixa</button></div></div></div>';
+  setTimeout(()=>{ const s=document.getElementById("bx-maq"); if(s&&s.tagName==="SELECT") s.onchange=()=>{ document.getElementById("bx-maq-txt").style.display = s.value==="__outra"?"":"none"; }; },20);
+}
+function salvarBaixaForm(){
+  const f=acharFazenda(App.fazendaId);
+  const pid=document.getElementById("bx-peca").value; const qtd=Number(document.getElementById("bx-qtd").value)||0;
+  if(!pid){ toast("Escolha a peça"); return; } if(qtd<=0){ toast("Informe a quantidade"); return; }
+  const sal=saldoPecas(f.id).find(x=>x.peca.id===pid);
+  if(sal && qtd>sal.saldo && !confirm("A quantidade é maior que o saldo ("+nf(sal.saldo,2)+"). Dar baixa mesmo assim?")) return;
+  const msel=document.getElementById("bx-maq"); let maq=msel?msel.value:"";
+  if(maq==="__outra"||!maq){ maq=(document.getElementById("bx-maq-txt").value||"").trim(); }
+  const medio=custoMedioPeca(f.id,pid);
+  salvarBaixa(f.id,{ peca_id:pid, qtd, maquina:maq, data:document.getElementById("bx-data").value,
+    obs:document.getElementById("bx-obs").value, valor:qtd*medio });
+  fecharModal(); render(); Sync.rodar(); toast("Baixa lançada");
+}
+function apagarBaixaUI(id){ if(!confirm("Apagar esta baixa?")) return; const f=acharFazenda(App.fazendaId); apagarBaixa(f.id,id); render(); Sync.rodar(); }
+function apagarNFPecasUI(id){ if(!confirm("Apagar esta nota/entrada? O que entrou por ela sai do saldo.")) return; const f=acharFazenda(App.fazendaId); apagarPecaNF(f.id,id); render(); Sync.rodar(); }
+function validarNFPecas(id){ const f=acharFazenda(App.fazendaId); const n=pecasNFDe(f.id).find(x=>x.id===id); if(!n) return; salvarPecaNF(f.id,Object.assign({},n,{status:"validada"}),id); render(); Sync.rodar(); toast("Nota validada — itens no estoque"); }
+function modalImportarNFPecas(){ toast("Importação de XML entra na próxima etapa"); }
+
 
 function telaDocumentos(){
   const f = acharFazenda(App.fazendaId);
