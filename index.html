@@ -981,7 +981,7 @@ details.ct[open] .ct-chev{transform:rotate(180deg)}
   .topbar{padding-left:12px;padding-right:12px;gap:9px}
   .topbar-right{font-size:12px;gap:7px;width:100%;margin-left:0;justify-content:space-between}
   .kpis{grid-template-columns:1fr 1fr;gap:10px}
-  .kpis .kpi:last-child{grid-column:1/-1}
+  .kpis:not(.kpis-4) .kpi:last-child{grid-column:1/-1}
   .kpi-val{font-size:21px}
   .acts{gap:8px}
   .btn-act{flex:1;padding:11px 12px}
@@ -8052,9 +8052,21 @@ async function _pdfPrimeiraPagina(file){
   await page.render({canvasContext:cv.getContext("2d"), viewport:vp}).promise;
   return await new Promise(r=>cv.toBlob(r,"image/jpeg",0.85));
 }
-function _dfBR(s){ s=String(s||"").trim().replace(/\./g,"").replace(",","."); const n=Number(s); return isFinite(n)?n:0; }
-function _dfData(d){ const m=String(d||"").match(/(\d{2})\/(\d{2})\/(\d{4})/); return m?m[3]+"-"+m[2]+"-"+m[1]:""; }
+function _dfBR(s){ s=String(s==null?"":s).trim().replace(/\./g,"").replace(",","."); const n=Number(s); return isFinite(n)?n:0; }
+function _dfData(d){ const m=String(d||"").match(/(\d{2})[\/\-](\d{2})[\/\-](\d{4})/); return m?m[3]+"-"+m[2]+"-"+m[1]:""; }
+function _fmtCnpj(d){ return d&&d.length===14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/,"$1.$2.$3/$4-$5") : ""; }
+function _dvChave(c){ let w=2,sum=0; for(let i=c.length-1;i>=0;i--){ sum+=parseInt(c[i],10)*w; w=w===9?2:w+1; } let dv=11-(sum%11); if(dv>=10)dv=0; return dv; }
+function _chaveValida(d){ return d&&d.length===44 && _dvChave(d.substr(0,43))===parseInt(d[43],10); }
+function _acharChave(texto){ let ok="";
+  const grp=texto.match(/(?:\d{4}\D{0,2}){10}\d{4}/g)||[];
+  for(const g of grp){ const d=g.replace(/\D/g,""); if(d.length===44&&_chaveValida(d)){ ok=d; break; } }
+  if(!ok){ const st=texto.replace(/\D/g,""); for(let i=0;i+44<=st.length;i++){ const d=st.substr(i,44); if(_chaveValida(d)){ ok=d; break; } } }
+  if(!ok&&grp.length) ok=grp[0].replace(/\D/g,"").slice(0,44);
+  return ok;
+}
 let _danfeChave="";
+const _NCM_RX=/^\d{4}\.?\d{2}\.?\d{2}$/;
+const _LIXO_RX=/^(lote\b|validade\b|peso\b|onu\b|classe\b|subclasse\b|declaramos|declaro\b|representante|nro\.?\s*pedido|pedido\(s\)|transporte\b|contamina|acondicionad|icms\b|ipi\b|al[ií]quota|bc\s|cst\b|cfop\b|III\b|IV\b)/i;
 async function _lerPdfTexto(file){
   const lib=await _carregarPdfJs(); const buf=await file.arrayBuffer();
   const pdf=await lib.getDocument({data:buf}).promise; const CH=3; const linhas=[];
@@ -8064,26 +8076,43 @@ async function _lerPdfTexto(file){
     const ys=Object.keys(byy).map(Number).sort((a,b)=>b-a); let cur=null; const merged=[];
     ys.forEach(y=>{ if(cur&&Math.abs(cur.y-y)<=3) cur.runs=cur.runs.concat(byy[y]); else { cur={y,runs:byy[y].slice()}; merged.push(cur);} });
     merged.forEach(row=>{ const runs=row.runs.sort((a,b)=>a.x-b.x); let line="";
-      runs.forEach(r=>{ const col=Math.round(r.x/CH); if(col>line.length) line+=" ".repeat(col-line.length); line+=r.s; }); linhas.push(line); });
+      runs.forEach(r=>{ const col=Math.round(r.x/CH); if(col>line.length) line+=" ".repeat(col-line.length); line+=r.s; }); linhas.push({t:line,y:row.y}); });
   }
   return linhas;
 }
-function _parseDanfe(lines){ const texto=lines.join("\n");
-  const r={emit:"",cnpj:"",numero:"",data:"",chave:"",total:0,itens:[]};
+function _parseDanfe(lines){ const texto=lines.map(o=>o.t).join("\n");
+  const r={emit:"",cnpj:"",numero:"",serie:"",data:"",chave:"",total:0,itens:[]};
   let m=texto.match(/RECEBEMOS DE\s+(.+?)\s+OS PRODUTOS/i); if(m) r.emit=m[1].trim().replace(/\s+/g," ");
-  m=texto.match(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})\b/); if(m) r.cnpj=m[1];
-  m=texto.match(/N\.?\s*0*(\d{3,})/); if(m) r.numero=m[1];
-  m=texto.replace(/[^\d\s]/g," ").match(/(?:\d{4}\s+){10}\d{4}/); if(m) r.chave=m[0].replace(/\s+/g,"");
-  m=texto.match(/DATA DE EMISS[ÃA]O[\s\S]{0,260}?(\d{2}\/\d{2}\/\d{4})/i); if(!m) m=texto.match(/(\d{2}\/\d{2}\/\d{4})/); if(m) r.data=_dfData(m[1]);
-  m=texto.match(/VALOR TOTAL DA NOTA[\s\S]{0,220}?(\d{1,3}(?:\.\d{3})*,\d{2})/i); if(m) r.total=_dfBR(m[1]);
-  let hi=lines.findIndex(l=>/COD\.?\s*PROD/i.test(l)&&/DESCRI/i.test(l));
-  if(hi>=0) for(let i=hi+1;i<lines.length;i++){ const l=lines[i];
-    if(/CALCULO DO ISSQN|DADOS ADICIONAIS|INFORMA[ÇC][ÕO]ES COMPLEMENTARES|RESERVADO AO FISCO/i.test(l)) break;
-    const cols=l.trim().split(/\s{2,}/).filter(x=>x); if(cols.length<6){ if(r.itens.length&&l.trim()) r.itens[r.itens.length-1].nome+=" "+l.trim(); continue; }
-    const ncmIdx=cols.findIndex(c=>/^\d{8}$/.test(c)); if(ncmIdx<1) continue;
-    const it={cod:cols[0],nome:cols.slice(1,ncmIdx).join(" ").trim(),un:cols[ncmIdx+3]||"",qtd:_dfBR(cols[ncmIdx+4]),vUnit:_dfBR(cols[ncmIdx+5])};
-    if(it.nome&&it.qtd>0) r.itens.push(it);
+  r.chave=_acharChave(texto);
+  if(r.chave.length===44){ r.cnpj=_fmtCnpj(r.chave.substr(6,14)); r.serie=String(+r.chave.substr(22,3)); r.numero=String(+r.chave.substr(25,9)); }
+  if(!r.cnpj){ m=texto.match(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})\b/); if(m) r.cnpj=m[1]; }
+  if(!r.numero){ m=texto.match(/(\d[\d.]{2,})\s+S[ÉE]RIE/i); if(m) r.numero=m[1].replace(/\./g,"").replace(/^0+/,""); }
+  m=texto.match(/DATA D[AE] EMISS[ÃA]O[\s\S]{0,260}?(\d{2}[\/\-]\d{2}[\/\-]\d{4})/i); if(!m) m=texto.match(/(\d{2}[\/\-]\d{2}[\/\-]\d{4})/); if(m) r.data=_dfData(m[1]);
+  const ti=lines.findIndex(o=>/VALOR TOTAL DA NOTA/i.test(o.t));
+  if(ti>=0){ for(let k=ti;k<=ti+2&&k<lines.length;k++){ const nums=lines[k].t.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g); if(nums){ const nz=[...nums].reverse().find(n=>_dfBR(n)>0); if(nz){ r.total=_dfBR(nz); break; } } } }
+  const hi=lines.findIndex(o=>/NCM/i.test(o.t)&&/DESCRI/i.test(o.t));
+  const itens=[], frags=[];
+  if(hi>=0) for(let i=hi+1;i<lines.length;i++){ const o=lines[i]; const l=o.t; if(!l.trim()) continue;
+    if(/C[ÁA]LCULO DO ISSQN|DADOS ADICIONAIS|INFORMA[ÇC][ÕO]ES COMPLEMENTARES|RESERVADO AO FISCO|C[ÁA]LCULO DO IMPOSTO|VENDA DE MERCADORIAS|NATUREZA DA OPERA/i.test(l)) break;
+    const cols=l.trim().split(/\s{2,}/).filter(x=>x);
+    const ncmIdx=cols.findIndex(c=>_NCM_RX.test(c)); let ok=false;
+    if(ncmIdx>=0){ let unIdx=-1; for(let j=ncmIdx+1;j<cols.length;j++){ if(/[A-Za-zÀ-ú]/.test(cols[j])){ unIdx=j; break; } }
+      if(unIdx>ncmIdx && cols[unIdx+1]!=null && cols[unIdx+2]!=null){
+        const cod=ncmIdx>=1?cols[0]:""; const inline=ncmIdx>=2?cols.slice(1,ncmIdx).join(" ").trim():"";
+        const it={cod, un:cols[unIdx].replace(/\.$/,"").trim(), qtd:_dfBR(cols[unIdx+1]), vUnit:_dfBR(cols[unIdx+2]), _y:o.y, _parts:[]};
+        if(inline) it._parts.push({y:o.y,t:inline});
+        if(it.qtd>0){ itens.push(it); ok=true; }
+      }
+    }
+    if(!ok && !_LIXO_RX.test(l.trim())) frags.push({y:o.y, t:l.trim().replace(/\s{2,}/g," ").replace(/\|$/,"").trim()});
   }
+  const semNome=itens.filter(it=>it._parts.length===0);
+  frags.forEach(fr=>{ if(!fr.t) return; let best=null,bd=1e9;
+    semNome.forEach(it=>{ const d=Math.abs(it._y-fr.y); if(d<bd){ bd=d; best=it; } });
+    if(best && bd<60) best._parts.push(fr);
+  });
+  itens.forEach(it=>{ it.nome=it._parts.sort((a,b)=>b.y-a.y).map(p=>p.t).join(" ").replace(/\s+/g," ").trim() || ("Item "+(it.cod||"?")); delete it._parts; delete it._y; });
+  r.itens=itens;
   if(!r.total&&r.itens.length) r.total=r.itens.reduce((s,it)=>s+it.qtd*it.vUnit,0);
   return r;
 }
@@ -8130,19 +8159,70 @@ async function _autoLerNota(file){
   }catch(e){ if(av) av.textContent="Falha ao ler ("+(e&&e.message||e)+") — preencha na mão."; }
 }
 async function verNotaAtual(id){
-  if(_notaFotoSel){ try{ window.open(URL.createObjectURL(_notaFotoSel),"_blank"); return; }catch(e){} }
+  if(_notaFotoSel){ return _verDoc(_notaFotoSel.name||"arquivo", _notaFotoSel, {}); }
   const f=acharFazenda(App.fazendaId); const n=id?pecasNFDe(f.id).find(x=>x.id===id):null;
   const foto=n&&Array.isArray(n.fotos)?n.fotos[0]:null;
   if(foto) abrirDoc(foto.path); else toast("Nenhum arquivo anexado ainda");
 }
 async function abrirDoc(path){
-  try{
-    let b=await pegarArquivo(path);
-    if(!b && navigator.onLine){ try{ b=await stBaixar(path); }catch(e){} }
-    if(b){ window.open(URL.createObjectURL(b),"_blank"); return; }
-    if(navigator.onLine) window.open(await stUrlAssinada(path,3600),"_blank");
-    else toast("Sem internet para abrir o arquivo");
-  }catch(e){ toast("Não consegui abrir o arquivo"); }
+  // no iOS window.open depois de await é bloqueado; abrimos um visualizador dentro do app
+  _verDoc(path||"arquivo", null, { fetchPath: path });
+}
+// Visualizador embutido (overlay próprio, empilha por cima de qualquer modal aberto)
+function _fecharVisDoc(){ const o=document.getElementById("doc-viewer"); if(o) o.remove(); }
+async function _verDoc(nome, blobLocal, opt){
+  opt=opt||{};
+  _fecharVisDoc();
+  const ov=document.createElement("div");
+  ov.id="doc-viewer"; ov.className="overlay"; ov.style.zIndex="99999";
+  ov.onclick=(e)=>{ if(e.target===ov) _fecharVisDoc(); };
+  ov.innerHTML='<div class="modal modal-lg" style="max-width:560px;max-height:88vh;display:flex;flex-direction:column">'+
+    '<h2 style="margin:0 0 10px">Nota anexada</h2>'+
+    '<div id="doc-corpo" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch">'+
+      '<p class="dica" style="text-align:center;padding:20px 0">Abrindo…</p>'+
+    '</div>'+
+    '<div class="modal-acts" style="margin-top:10px"><button class="btn-cancel" onclick="_fecharVisDoc()">Fechar</button></div>'+
+  '</div>';
+  document.body.appendChild(ov);
+  const corpo=ov.querySelector("#doc-corpo");
+  // obter blob
+  let blob=blobLocal||null, url=null;
+  if(!blob && opt.fetchPath){
+    try{ blob=await pegarArquivo(opt.fetchPath); }catch(e){}
+    if(!blob && navigator.onLine){ try{ blob=await stBaixar(opt.fetchPath); }catch(e){} }
+    if(!blob && navigator.onLine){ try{ url=await stUrlAssinada(opt.fetchPath,3600); }catch(e){} }
+  }
+  if(!document.getElementById("doc-viewer")) return; // usuário já fechou
+  if(!blob && !url){ corpo.innerHTML='<p class="dica" style="text-align:center;padding:20px 0">Não consegui abrir o arquivo.'+(navigator.onLine?"":"<br>Sem internet.")+'</p>'; return; }
+  const ehPdf=_ehPdf(nome)||_ehPdf(opt.fetchPath||"");
+  if(ehPdf && blob){
+    corpo.innerHTML='<div id="doc-pdf"></div>';
+    try{ await _renderPdfNoViewer(blob,"doc-pdf"); }
+    catch(e){ const u=URL.createObjectURL(blob); corpo.innerHTML='<a class="btn-primary" style="display:block;text-align:center" href="'+u+'" target="_blank" rel="noopener">📄 Abrir PDF em nova aba</a>'; }
+  } else if(ehPdf && url){
+    corpo.innerHTML='<a class="btn-primary" style="display:block;text-align:center" href="'+url+'" target="_blank" rel="noopener">📄 Abrir PDF</a>';
+  } else {
+    const src = url || URL.createObjectURL(blob);
+    corpo.innerHTML='<img src="'+src+'" style="width:100%;border-radius:8px;display:block">';
+  }
+}
+async function _renderPdfNoViewer(blob, elId){
+  const lib=await _carregarPdfJs();
+  const buf=await blob.arrayBuffer();
+  const pdf=await lib.getDocument({data:buf}).promise;
+  const box=document.getElementById(elId); if(!box) return;
+  box.innerHTML="";
+  const n=Math.min(pdf.numPages,6);
+  for(let p=1;p<=n;p++){
+    const pg=await pdf.getPage(p);
+    const vp=pg.getViewport({scale:1.3});
+    const cv=document.createElement("canvas");
+    cv.width=vp.width; cv.height=vp.height;
+    cv.style.cssText="width:100%;margin-bottom:8px;border:1px solid var(--line);border-radius:6px;display:block";
+    box.appendChild(cv);
+    await pg.render({canvasContext:cv.getContext("2d"), viewport:vp}).promise;
+    if(!document.getElementById("doc-viewer")) return;
+  }
 }
 function _optsPecaNotaP(f, sel, novaLabel){
   const cat=pecasDe(f.id).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
