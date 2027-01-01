@@ -7673,6 +7673,11 @@ function salvarPeca(f,p,id){
   l.push(novo); Store.set(kPecas(f),l); return novo;
 }
 function apagarPeca(f,id){ _marcarRemovido(f,"pecas",[id]); Store.set(kPecas(f), pecasDe(f).filter(x=>x.id!==id)); }
+function _preencherFornecedorPeca(f,pecaId,forn){
+  forn=(forn||"").trim(); if(!forn||!pecaId) return;
+  const p=pecasDe(f).find(x=>x.id===pecaId);
+  if(p && !(p.fornecedor||"").trim()) salvarPeca(f, Object.assign({},p,{fornecedor:forn}), pecaId);
+}
 
 function salvarPecaNF(f,n,id){
   const l=pecasNFDe(f);
@@ -7911,6 +7916,7 @@ function salvarEntradaForm(){
   if(!pid){ toast("Escolha a peça"); return; }
   const qtd=Number(document.getElementById("en-qtd").value)||0, vu=Number(document.getElementById("en-vu").value)||0;
   if(qtd<=0){ toast("Informe a quantidade"); return; }
+  _preencherFornecedorPeca(f.id, pid, document.getElementById("en-forn").value);
   salvarPecaNF(f.id,{ numero:document.getElementById("en-num").value, fornecedor:document.getElementById("en-forn").value,
     data:document.getElementById("en-data").value, valor:qtd*vu, origem:"manual", status:"validada",
     itens:[{peca_id:pid, qtd, vUnit:vu}] });
@@ -8003,6 +8009,7 @@ function lancarNFPecas(){
     const sel=document.getElementById("cf-"+i); if(!sel) return;
     let pid=sel.value;
     if(pid==="__nova"){ const np=salvarPeca(f.id,{nome:it.nome, unidade:it.unidade}); pid=np.id; }
+    _preencherFornecedorPeca(f.id, pid, d.emit);
     itens.push({peca_id:pid, qtd:Number(it.qtd)||0, vUnit:Number(it.vUnit)||0});
   });
   salvarPecaNF(f.id,{ numero:d.nf, fornecedor:d.emit, data:d.data, valor:d.total, chave:d.chave,
@@ -8091,6 +8098,7 @@ async function gravarNotaFotoPecas(id, validar){
     valor, itens, fotos, origem:"foto", ocr:antiga?antiga.ocr:null,
     status: validar?"validada":(antiga?antiga.status:"pendente") };
   const salvo=salvarPecaNF(f.id, dados, id||null);
+  if(validar) itens.forEach(it=>_preencherFornecedorPeca(f.id, it.peca_id, dados.fornecedor));
   if(_notaFotoSel && salvo){
     const a=_notaFotoSel; const ext=(a.name.match(/\.[a-z0-9]+$/i)||[".jpg"])[0].toLowerCase();
     const caminho=f.id+"/pecanf-"+salvo.id+"-"+Date.now().toString(36)+ext;
